@@ -29,8 +29,14 @@ Timed against the music sample count (3925 per second), not the wall clock.
 | Music interrupt | about 19,700 of the 59,660 cycles in 2 frames (33 %) |
 | Picture copies | CHECK build: both copies of every displayed line compared at the last update before each wrap; 5 wraps, 0 differences |
 
-**Not yet done:** real hardware, listening to the sound (the emulator ran without audio output here), the 1986 GIME
-(its timer counts one line more, so the music would play about 20 % flat).
+### Real hardware (CoCo 3 with GIME87, 2026-12-13)
+
+Runs from `SPECTRUM.DSK`; the picture matches the emulator. Free-CPU bar read from one photo of the screen:
+about 11-12 of 64 columns, i.e. 17-19 % idle in that update (XRoar: about 20 % on normal updates). One reading,
+good to about a column; the update rate and the overruns near the wrap were not measured on hardware.
+
+**Not yet done:** update rate and overruns on hardware, how the music sounds, the 1986 GIME (its timer counts one
+line more, so the music would play about 20 % flat).
 
 ### Next
 

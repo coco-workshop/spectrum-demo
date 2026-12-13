@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- README: first run on a real CoCo 3 (GIME87); free-CPU bar about 17-19 % idle in one photo, matching XRoar.
+
 ## v0.2.1 (2026-12-13)
 
 - Release includes `SPECTRUM.DSK` (RS-DOS disk image with `SPECTRUM.BIN`); `build.sh` makes it with the new

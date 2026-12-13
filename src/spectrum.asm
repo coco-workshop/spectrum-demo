@@ -27,7 +27,10 @@ ZTOP    equ     BASEY-HMAX      first line the front row can touch
 NCOL    equ     64              columns of 4 pixels (2 bytes)
 XOFF    equ     16              first byte of column 0
 SCRPG   equ     $00             first 8K page of the ring (physical $00000)
-RPAGES  equ     56              ring: pages $00-$37 = 1792 lines (512K)
+RPAGES  equ     46              waterfall ring: pages $00-$2D = 1472 lines (512K)
+HBUF0   equ     $2E             horizon buffer 0: pages $2E-$31
+HBUF1   equ     $32             horizon buffer 1: pages $32-$35
+LISTPG  equ     $36             horizon erase lists: pages $36 (buffer 0), $37 (buffer 1)
 RINGB   equ     RPAGES*32-200   ring line L and L-RINGB hold the same picture line
 VB      equ     SCRPG*1024      screen start for ring line 0 (physical >> 3)
 STEPF   equ     7               frames per sequencer step
@@ -98,6 +101,8 @@ bb      rmb     1               back buffer (0/1)
 hi      rmb     1               history slot of the newest row
 krow    rmb     1               row counter
 jcol    rmb     1               column counter
+keyprev rmb     1               SPACE state at the last poll ($08 = up)
+keyhit  rmb     1               set by irq on a new press of SPACE
 prevt   rmb     1               mkjobs: left neighbour's edge line
 tl      rmb     1               mkjobs: scratch
 spec    rmb     NCOL            peak heights 0..HMAX
@@ -148,7 +153,7 @@ icl     pshu    d,x
         bne     icl
         inc     <tmp
         lda     <tmp
-        cmpa    #SCRPG+RPAGES
+        cmpa    #$38            all of $00-$37 (ring and horizon buffers)
         bne     icp
 
 * clear direct-page variables, set the edge tables to the baseline
@@ -231,8 +236,11 @@ ibl     sta     ,x+
         andcc   #$EF            IRQ only
         endc
 
+        jsr     hinit           horizon state (its memory is separate)
+        lda     #$08
+        sta     <keyprev
         ifdef   HORIZON
-        jmp     hinit
+        jmp     hzenter         start in the horizon-lines mode
         endc
 
 *************************************************************
@@ -305,7 +313,39 @@ msc     std     <scr
         ifndef  NOMKJOBS
         jsr     mkjobs
         endc
+        jsr     space
+        lbne    hzenter         SPACE: switch to the horizon-lines mode
         bra     main
+
+* wfenter: back to the waterfall; its ring and state are untouched
+wfenter lda     #$80            HVEN: 256-byte lines
+        sta     $FF9F
+        ldd     <scr
+        aslb
+        rola
+        aslb
+        rola
+        aslb
+        rola
+        aslb
+        rola
+        aslb
+        rola
+        addd    #VB
+        sta     $FF9D
+        stb     $FF9E
+        lda     $FF02           wait for a fresh frame sync
+        jsr     waitfs
+        jmp     main
+
+* space: Z clear (NE) if SPACE was pressed since the last call
+* (irq looks at the key every frame, so a short tap is not missed)
+space   orcc    #$10            IRQ off while taking the flag
+        lda     <keyhit
+        clr     <keyhit
+        andcc   #$EF
+        tsta
+        rts
 
 *************************************************************
 * wait for the PIA FS flag, counting idle loops (13 cycles each)
@@ -620,7 +660,19 @@ jb2     leay    8,y
 *************************************************************
 irq     lda     $FF92           acknowledge
         jsr     seq
-        rti
+        lda     #$7F            SPACE: column 7, row 3 (0 = down)
+        sta     $FF02
+        lda     $FF00
+        ldb     #$FF
+        stb     $FF02
+        anda    #$08
+        ldb     <keyprev
+        sta     <keyprev
+        bne     iq9             up now
+        tstb                    down now, up before: a new press
+        beq     iq9
+        inc     <keyhit
+iq9     rti
 
 *************************************************************
 * seq: 60 Hz sequencer and envelopes (called from irq)
@@ -891,26 +943,23 @@ mb6     stu     ,x++
         bne     mb3
         rts
 
-        ifdef   HORIZON
 *************************************************************
 * HORIZON-LINES MODE
-* Two screen buffers, 320x200x16 with 160-byte lines:
-*   buffer 0 at physical $00000 (pages $00-$03), buffer 1 at $08000
-*   ($04-$07). The back buffer is mapped at $4000-$BFFF while drawing.
-* Each buffer has an erase list (addresses of every 2-byte cell drawn)
-* in its own page ($08, $09), mapped at $C000-$DFFF. Before a buffer is
-* drawn again, exactly those cells are cleared.
+* Two screen buffers, 320x200x16 with 160-byte lines: pages HBUF0 and
+* HBUF1 (4 pages each). The back buffer is mapped at $4000-$BFFF while
+* drawing. Each buffer has an erase list (addresses of every 2-byte cell
+* drawn) in its own page (LISTPG, LISTPG+1), mapped at $C000-$DFFF.
+* Before a buffer is drawn again, exactly those cells are cleared.
 * Rows: NR spectra of history, row 0 (newest) in front, drawn front to
 * back with a floating horizon per 4-pixel cell (hz): a cell is drawn
 * only above everything already drawn in its column.
 *************************************************************
-LISTPG  equ     $08
 EPMAX   equ     $DFF0           erase list full: stop recording/drawing
+HSTART0 equ     HBUF0*1024      screen start values (physical >> 3)
+HSTART1 equ     HBUF1*1024
 
-hinit   clr     $FF9F           no HVEN: 160-byte lines
-        clr     $FF9D
-        clr     $FF9E           show buffer 0
-        ldd     #$C000
+* hinit: once at start-up
+hinit   ldd     #$C000
         std     <epend0
         std     <epend1
         clr     <bb
@@ -921,10 +970,23 @@ hinit   clr     $FF9F           no HVEN: 160-byte lines
 hi0     clr     ,x+
         cmpx    #hist+NR*NCH
         bne     hi0
+        rts
+
+* hzenter: show the front buffer (the last one drawn) and carry on
+hzenter clr     $FF9F           no HVEN: 160-byte lines
+        ldd     #HSTART0
+        tst     <bb             front = the one that is not the back buffer
+        bne     hz1
+        ldd     #HSTART1
+hz1     sta     $FF9D
+        stb     $FF9E
+        lda     $FF02
+        jsr     waitfs
 
 hloop   lda     <bb             map the back buffer and its erase list
         lsla
         lsla
+        adda    #HBUF0
         sta     $FFA2
         inca
         sta     $FFA3
@@ -970,10 +1032,10 @@ he5     std     <epend1
 he6     ldx     <ticks          (updates)
         leax    1,x
         stx     <ticks
-        ldd     #0              show the buffer just drawn. The GIME takes the
+        ldd     #HSTART0        show the buffer just drawn. The GIME takes the
         tst     <bb             start address at (or just before) frame sync,
         beq     he7             so write it now and erase the old buffer only
-        ldd     #$1000          after the next frame sync (physical $08000 >> 3)
+        ldd     #HSTART1        after the next frame sync
 he7     sta     $FF9D
         stb     $FF9E
         lda     $FF02           clear a frame sync seen during drawing: the
@@ -981,7 +1043,9 @@ he7     sta     $FF9D
         lda     <bb
         eora    #1
         sta     <bb
-        bra     hloop
+        jsr     space
+        lbne    wfenter         SPACE: switch to the waterfall
+        lbra    hloop
 
 * hpush: newest spectrum into the history ring, 64 -> 32 columns (pair max)
 hpush   lda     <hi
@@ -1115,15 +1179,12 @@ hs2     sty     ,x
         stu     <ep
 hs8     puls    x
 hs9     rts
-        endc
 
 *************************************************************
         include tables.inc
 jobtab  rmb     8*NCOL
-        ifdef   HORIZON
 hz      rmb     80
 hist    rmb     NR*NCH
-        endc
 barbuf  rmb     2*NCOL
 
         end     start

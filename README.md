@@ -1,6 +1,6 @@
-# spectrum-demo
+# visualizer-demo
 
-A real-time music spectrum visualizer for the Tandy Color Computer 3, in 6809 assembly, with two display modes.
+A real-time music visualizer for the Tandy Color Computer 3, in 6809 assembly, with two display modes.
 
 The CoCo plays its own music on the built-in 6-bit DAC. The spectrum is **computed from the notes being played**
 (which semitone each voice plays and how loud), not measured from the sound: there is no sampling and no FFT, and it
@@ -42,7 +42,7 @@ Rows and peak height are build settings (`HZ_NR`, `HZ_H`).
 
 ### Real hardware (CoCo 3 with GIME87, 2026-12-13)
 
-Waterfall (v0.2.1): runs from `SPECTRUM.DSK`; the picture matches the emulator. Free-CPU bar (idle time in the last
+Waterfall (v0.2.1, then named `SPECTRUM.DSK`): runs from the disk; the picture matches the emulator. Free-CPU bar (idle time in the last
 update): seen moving between about 17 % and 30 % (low end read from a photo: 11-12 of 64 columns; high end observed
 by eye). XRoar averaged about 20 % on normal updates (range not recorded). By eye and ear: no visible or audible
 hitch, and the music sounds right. The update rate and the overruns themselves were not measured on hardware.
@@ -67,7 +67,7 @@ Horizon: the number of rows matters far more than the peak height.
 Needs lwtools (lwasm) and Python 3.
 
 ```sh
-sh build.sh          # -> build/SPECTRUM.BIN and build/SPECTRUM.DSK
+sh build.sh          # -> build/VISUAL.BIN and build/VISUAL.DSK
 ```
 
 Test and measurement switches (pass them to `build.sh`):
@@ -86,19 +86,20 @@ of height (default 0.7, i.e. 28-line peaks).
 The emulator setup used for testing (lwtools and XRoar on a virtual display, memory reads over XRoar's GDB target) is
 described in coco-workshop/neo-private, `tools/devenv`.
 
-`tools/mkdsk.py` makes the RS-DOS disk image (35 tracks) holding `SPECTRUM.BIN`.
+`tools/mkdsk.py` makes the RS-DOS disk image (35 tracks) holding `VISUAL.BIN`.
 `src/gen_tables.py` writes `src/tables.inc` (note increments for the sample rate, the song, palette, colours,
 the unrolled stores, and the horizon mode's perspective tables).
 
 ## Running
 
-`release/SPECTRUM.DSK` (or `SPECTRUM.BIN` on any disk):
+`VISUAL.DSK` (or `VISUAL.BIN` on any disk):
 
 ```
-LOADM"SPECTRUM":EXEC
+LOADM"VISUAL":EXEC
 ```
 
-Checked in XRoar: `DIR` lists `SPECTRUM BIN 2 B 1` and the command above runs it.
+Checked in XRoar: `DIR` lists `VISUAL   BIN 2 B 4` (4 granules) and the command above runs it. Until the next release,
+`release/` still holds v0.3.0 under its old names (`SPECTRUM.DSK`, `LOADM"SPECTRUM":EXEC`).
 
 SPACE switches between the waterfall and horizon-lines modes. Reset to exit. Needs 512K: the program uses physical
 pages $00-$37.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate tables.inc for spectrum.asm: note increments, song, colours.
+"""Generate tables.inc for visual.asm: note increments, songs, colours, tables.
 
 Sample rate: GIME timer at line rate (TINS=0), reload 3. On the 1987 GIME
 (XRoar tcc1014.c: timer_offset 1) that is 4 lines per sample. The '86 GIME

@@ -1,22 +1,24 @@
 *************************************************************
-* SPECTRUM - CoCo 3 music spectrum waterfall, prototype step 1
+* VISUAL - CoCo 3 music visualizer (repository: visualizer-demo)
 *
-* - 3-voice square-wave music on the built-in 6-bit DAC, mixed in a
-*   GIME timer FIRQ every 4 scanlines (GIME87: about 3925 Hz)
-* - a 60 Hz sequencer plays a 32-step loop (kick, bass, arpeggio,
-*   melody); the spectrum comes from the notes being played, no FFT
-* - waterfall: 320x200x16, 256-byte lines (HVEN), hardware scroll via
-*   the screen start ($FF9D/$FF9E). Every 2 frames ("tick") the picture
-*   moves up SP lines and only the new front row is drawn.
-* - ring buffer: 1792 lines (pages $00-$37). The picture line at ring L
-*   is also needed at L-RINGB once the start address wraps; it is copied
-*   there when it leaves the front row (see zone, mirror).
-* - top 2 lines: free-CPU bar (white = idle time in the last tick,
-*   grey ticks at 25/50/75 %).
+* - music: 3 square-wave voices on the built-in 6-bit DAC, mixed in a
+*   GIME timer FIRQ every 4 scanlines (GIME87: about 3925 Hz); four
+*   songs (keys 1-4), sequencer on a 60 Hz vertical-border IRQ
+* - the display shows the notes being played (semitone columns,
+*   harmonics, kick): computed from the music data, not measured from
+*   the sound (no sampling, no FFT)
+* - waterfall mode: 320x200x16, 256-byte lines (HVEN), hardware scroll
+*   via the screen start ($FF9D/$FF9E); every 2 frames the picture moves
+*   up SP lines and only the new front row is drawn. Ring buffer pages
+*   $00-$2D: the picture line at ring L is also needed at L-RINGB once
+*   the start address wraps (see zone, mirror). Free-CPU bar on top.
+* - horizon-lines mode: perspective landscape of the last NR spectra,
+*   two flipped buffers, floating horizon, erase lists (see HORIZON-
+*   LINES MODE). SPACE switches modes.
 *
 * Build: sh build.sh   (or: python3 gen_tables.py, then)
-*        lwasm -9 --format=decb -o SPECTRUM.BIN spectrum.asm
-* Run:   LOADM"SPECTRUM":EXEC   (reset to exit)
+*        lwasm -9 --format=decb -o VISUAL.BIN visual.asm
+* Run:   LOADM"VISUAL":EXEC   (reset to exit)
 * Licence: GPL-3.0-or-later
 *************************************************************
 

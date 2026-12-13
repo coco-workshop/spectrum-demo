@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Renamed: repository visualizer-demo (was spectrum-demo), program `VISUAL.BIN` / `VISUAL.DSK`
+  (`LOADM"VISUAL":EXEC`), source `src/visual.asm`. "Spectrum" suggested frequency analysis (the display is computed
+  from the notes) and is easily read as the ZX Spectrum.
+- Four songs on keys 1-4, 256 steps each (25.6-42.7 s). Horizon-lines speed now depends on the song: 8.41-10.02
+  updates/s in XRoar (1987 GIME); waterfall 29.80-29.89.
+
 ## v0.3.0 (2026-12-13)
 
 - Horizon-lines mode: perspective landscape of the last 8 spectra, two flipped screen buffers, floating horizon per

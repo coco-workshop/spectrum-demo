@@ -197,10 +197,22 @@ ibl     sta     ,x+
         lda     #TIMERN
         sta     $FF95           LSB first, the MSB write starts it
         clr     $FF94
-        lda     #$5C            FEN on
+* sequencer: IRQ at each vertical border (60 Hz), independent of the
+* main loop's update rate
+        lda     #$7E            JMP irq at the IRQ secondary vector
+        sta     $FEF7
+        ldx     #irq
+        stx     $FEF8
+        ifndef  NOSEQ
+        lda     #$08            vertical border -> IRQ
+        sta     $FF92
+        endc
+        lda     #$7C            IEN and FEN on
         sta     $FF90
         ifndef  NOMUSIC
-        andcc   #$BF            FIRQ on (IRQ stays masked)
+        andcc   #$AF            FIRQ and IRQ on
+        else
+        andcc   #$EF            IRQ only
         endc
 
 *************************************************************
@@ -252,14 +264,8 @@ mm0
         ifdef   CHECK
         jsr     ckwrap
         endc
-        ifndef  NOSEQ
-        jsr     seq
-        endc
 
         jsr     waitfs          ---- frame B
-        ifndef  NOSEQ
-        jsr     seq
-        endc
         ldd     <idle
         std     <lidle
         ldd     #0
@@ -590,7 +596,14 @@ jb2     leay    8,y
         rts
 
 *************************************************************
-* seq: 60 Hz sequencer and envelopes
+* irq: GIME vertical border, once per frame
+*************************************************************
+irq     lda     $FF92           acknowledge
+        jsr     seq
+        rti
+
+*************************************************************
+* seq: 60 Hz sequencer and envelopes (called from irq)
 *************************************************************
 seq     dec     <seqf
         bpl     sq5

@@ -75,6 +75,7 @@ tmp     rmb     2
 frames  rmb     2               frame count (FS edges seen)
 ticks   rmb     2               tick count
 scnt    rmb     2               music samples (MEASURE builds)
+ovr     rmb     2               MEASURE builds: updates that overran 2 frames
 chkn    rmb     2               CHECK builds: wraps checked
 chkerr  rmb     2               CHECK builds: lines whose two copies differ
 chky    rmb     1               CHECK builds: last bad screen line
@@ -205,6 +206,14 @@ ibl     sta     ,x+
 main    ldx     <ticks
         leax    1,x
         stx     <ticks
+        ifdef   MEASURE
+        lda     $FF03           FS already set: the last update overran 2 frames
+        bpl     mm0
+        ldx     <ovr
+        leax    1,x
+        stx     <ovr
+mm0
+        endc
         jsr     waitfs          ---- frame A
         lda     <scr            new screen start
         ldb     #32
@@ -544,55 +553,35 @@ st3     inca
         bne     st1
 st4     rts
 
-* jobs: per column an edge span (colour) and an erase span (0)
+* jobs: per column an edge span (colour) and an erase span (0). The front
+* row is always drawn as the whole region ZTOP..199 and every span lies
+* inside it (see mkjobs), so there is no clipping.
+* job (8 bytes): +0 edge entry into spanu, +2 edge bottom line,
+*                +3 erase entry or 0, +5 erase bottom line, +6 colour word
 jobs    ldy     #jobtab
         lda     #XOFF
         sta     <cb
-jb1     lda     ,y              edge y1
-        ldb     1,y             edge y2
-        ldu     4,y             colour word
-        bsr     span
-        ifndef  NOERASE
-        lda     2,y             erase y1
-        ldb     3,y             erase y2
+jb1     ldu     6,y
+        lda     2,y
+        adda    <kk
+        ldb     <cb
+        tfr     d,x             X = bottom line of the edge span
+        jsr     [,y]
+        ldd     3,y
+        beq     jb2             nothing to erase
+        lda     5,y
+        adda    <kk
+        ldb     <cb
+        tfr     d,x
         ldu     #0
-        bsr     span
-        endc
-        leay    6,y
+        jsr     [3,y]
+jb2     leay    8,y
         lda     <cb
         adda    #2
         sta     <cb
         cmpa    #XOFF+2*NCOL
         bne     jb1
         rts
-
-* span: write U to the column's 2 bytes, lines A..B clipped to ylo..yhi
-span    cmpb    <ylo
-        blo     sp9
-        cmpa    <yhi
-        bhi     sp9
-        cmpa    <ylo
-        bhs     sp1
-        lda     <ylo
-sp1     cmpb    <yhi
-        bls     sp2
-        ldb     <yhi
-sp2     stb     <cnt            y2
-        cmpa    <cnt
-        bhi     sp9             empty
-        pshs    a
-        subb    ,s+             B = lines - 1
-        lslb
-        ldx     #spane
-        abx
-        ldd     ,x
-        pshs    d               entry into the unrolled stores
-        lda     <cnt
-        adda    <kk
-        ldb     <cb
-        tfr     d,x             X = bottom line
-        rts                     -> spanu ... spanl, whose rts returns to our caller
-sp9     rts
 
 *************************************************************
 * seq: 60 Hz sequencer and envelopes
@@ -785,36 +774,48 @@ pk9     rts
 *************************************************************
 mkjobs  ldx     #spec
         ldy     #jobtab
-        ldu     #colw
         lda     #BASEY          column 0 joins itself
         suba    ,x
         sta     <prevt
 mj1     lda     #BASEY
-        suba    ,x              A = edge line (BASEY - height)
+        suba    ,x              A = edge line (BASEY - height), 155..195
         ldb     <prevt          B = left neighbour's
         sta     <prevt
         stb     <tl
         cmpa    <tl
         bls     mj2
         exg     a,b
-mj2     sta     ,y              A = top of the edge span
-        stb     1,y             B = bottom
+mj2     stb     2,y             edge: A = top, B = bottom
+        pshs    b
+        pshs    a
+        subb    ,s+             lines - 1
+        lslb
+        ldu     #spane
+        ldd     b,u
+        std     ,y
+        puls    b
         lda     NCOL,x          last tick's bottom...
         stb     NCOL,x          ...replaced by this tick's
         suba    #SP             ...moved up by the scroll = end of erase
-        incb                    erase starts below the edge
+        incb                    erase starts below the edge (>= 156)
         stb     <tl
         cmpa    <tl
-        bhs     mj3
-        ldb     #$FF            nothing to erase
-        clra
-mj3     stb     2,y
-        sta     3,y
-        ldb     ,x+             colour by height
+        blo     mj3             nothing to erase
+        sta     5,y
+        suba    <tl             lines - 1
+        lsla
+        ldu     #spane
+        ldd     a,u
+        std     3,y
+        bra     mj4
+mj3     clr     3,y
+        clr     4,y
+mj4     ldb     ,x+             colour by height
         lslb
+        ldu     #colw
         ldd     b,u
-        std     4,y
-        leay    6,y
+        std     6,y
+        leay    8,y
         cmpx    #spec+NCOL
         bne     mj1
         rts
@@ -853,7 +854,7 @@ mb6     stu     ,x++
 
 *************************************************************
         include tables.inc
-jobtab  rmb     6*NCOL
+jobtab  rmb     8*NCOL
 barbuf  rmb     2*NCOL
 
         end     start

@@ -7,7 +7,7 @@ The CoCo plays its own music on the built-in 6-bit DAC. The spectrum comes strai
 
 ![SPECTRUM in XRoar, 1987 GIME emulation](docs/xroar-gime87.png)
 
-## Status: v0.2.0
+## Status: v0.2.1
 
 | | |
 |---|---|
@@ -46,7 +46,7 @@ line once instead of twice, a cheaper job builder, and drawing without clipping 
 Needs lwtools (lwasm) and Python 3.
 
 ```sh
-sh build.sh          # -> build/SPECTRUM.BIN
+sh build.sh          # -> build/SPECTRUM.BIN and build/SPECTRUM.DSK
 ```
 
 Test and measurement switches (pass them to `build.sh`):
@@ -60,13 +60,18 @@ Test and measurement switches (pass them to `build.sh`):
 The emulator setup used for testing (lwtools and XRoar on a virtual display, memory reads over XRoar's GDB target) is
 described in coco-workshop/neo-private, `tools/devenv`.
 
+`tools/mkdsk.py` makes the RS-DOS disk image (35 tracks) holding `SPECTRUM.BIN`.
 `src/gen_tables.py` writes `src/tables.inc` (note increments for the sample rate, the song, palette, colours).
 
 ## Running
 
+`release/SPECTRUM.DSK` (or `SPECTRUM.BIN` on any disk):
+
 ```
 LOADM"SPECTRUM":EXEC
 ```
+
+Checked in XRoar: `DIR` lists `SPECTRUM BIN 2 B 1` and the command above runs it.
 
 Reset to exit. Needs 512K: the ring buffer uses physical pages $00-$37.
 

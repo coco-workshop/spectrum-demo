@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.1 (2026-12-13)
+
+- Release includes `SPECTRUM.DSK` (RS-DOS disk image with `SPECTRUM.BIN`); `build.sh` makes it with the new
+  `tools/mkdsk.py`. Checked in XRoar: `DIR` and `LOADM"SPECTRUM":EXEC`. Program unchanged.
+
 ## v0.2.0 (2026-12-13)
 
 Speed: from 21.0 to 29.85 updates per second (target 29.97), measured in XRoar with the 1987 GIME.

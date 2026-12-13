@@ -8,8 +8,9 @@
 * - waterfall: 320x200x16, 256-byte lines (HVEN), hardware scroll via
 *   the screen start ($FF9D/$FF9E). Every 2 frames ("tick") the picture
 *   moves up SP lines and only the new front row is drawn.
-* - ring buffer: 400 lines (pages $20-$2C, physical $40000), every
-*   line written at L and L+200 so the start address can wrap.
+* - ring buffer: 1792 lines (pages $00-$37). The picture line at ring L
+*   is also needed at L-RINGB once the start address wraps; it is copied
+*   there when it leaves the front row (see zone, mirror).
 * - top 2 lines: free-CPU bar (white = idle time in the last tick,
 *   grey ticks at 25/50/75 %).
 *
@@ -25,11 +26,13 @@ BASEY   equ     195             front-row baseline (screen line)
 ZTOP    equ     BASEY-HMAX      first line the front row can touch
 NCOL    equ     64              columns of 4 pixels (2 bytes)
 XOFF    equ     16              first byte of column 0
-VB      equ     $8000           physical $40000 >> 3
-SCRPG   equ     $20             first 8K page of the ring
+SCRPG   equ     $00             first 8K page of the ring (physical $00000)
+RPAGES  equ     56              ring: pages $00-$37 = 1792 lines (512K)
+RINGB   equ     RPAGES*32-200   ring line L and L-RINGB hold the same picture line
+VB      equ     SCRPG*1024      screen start for ring line 0 (physical >> 3)
 STEPF   equ     7               frames per sequencer step
 NOTEC   equ     8               spectrum column of note 0 (C2)
-DWSTART equ     ZTOP+1          from this scroll position on, the front row is also
+DWSTART equ     RINGB+ZTOP-199  from this scroll position on, the front row is also
 *                               written to the second copy (lines still being drawn
 *                               when the scroll wraps)
 
@@ -56,7 +59,7 @@ kickt   rmb     1               kick started during this tick
 seqf    rmb     1
 step    rmb     1
 fpar    rmb     1
-scr     rmb     1               ring line shown at screen line 0
+scr     rmb     2               ring line shown at screen line 0 (0..RINGB-SP)
 idle    rmb     2
 lidle   rmb     2
 barstep rmb     2
@@ -129,7 +132,7 @@ icl     pshu    d,x
         bne     icl
         inc     <tmp
         lda     <tmp
-        cmpa    #SCRPG+13
+        cmpa    #SCRPG+RPAGES
         bne     icp
 
 * clear direct-page variables, set the edge tables to the baseline
@@ -215,9 +218,17 @@ main    ldx     <ticks
 mm0
         endc
         jsr     waitfs          ---- frame A
-        lda     <scr            new screen start
-        ldb     #32
-        mul
+        ldd     <scr            new screen start: VB + scr*32
+        aslb
+        rola
+        aslb
+        rola
+        aslb
+        rola
+        aslb
+        rola
+        aslb
+        rola
         addd    #VB
         sta     $FF9D
         stb     $FF9E
@@ -259,12 +270,12 @@ mm0
         ifndef  NOSPECT
         jsr     spect
         endc
-        lda     <scr
-        adda    #SP
-        cmpa    #200
+        ldd     <scr
+        addd    #SP
+        cmpd    #RINGB
         blo     msc
-        suba    #200
-msc     sta     <scr
+        subd    #RINGB
+msc     std     <scr
         ifndef  NOMKJOBS
         jsr     mkjobs
         endc
@@ -326,51 +337,47 @@ fq1
         rti
 
 *************************************************************
-* zone: run za..zb for copy A (ring line scr+y) and copy B (+-200)
+* zone: run za..zb for copy A (ring line scr+y) and, near the wrap, copy B
 *************************************************************
 zone    lda     <za
         sta     <ylo
         lda     <zb
         sta     <yhi
-        clra
-        ldb     <scr
+        ldd     <scr
         std     <lb
         jsr     region          copy A: ring line scr+y, always
         lda     <mode
         beq     zn9             the bar never needs copy B
-        lda     <scr
-        cmpa    #DWSTART
+        ldd     <scr
+        cmpd    #DWSTART
         blo     zn9
         lda     <za             near the wrap: all front-row lines are at
-        sta     <ylo            ring 200 or above; copy B is 200 lower
+        sta     <ylo            ring RINGB or above; copy B is RINGB lower
         lda     <zb
         sta     <yhi
-        clra
-        ldb     <scr
-        subd    #200
+        ldd     <scr
+        subd    #RINGB
         std     <lb
         jmp     region
 zn9     rts
 
 *************************************************************
 * mirror: the SP lines at ZTOP..ZTOP+SP-1 are final after this tick's
-* drawing; if they are at ring 200 or above, copy them 200 lines lower
+* drawing; if they are at ring RINGB or above, copy them RINGB lines lower
 * (source at $4000-$7FFF, destination at $8000-$BFFF)
 *************************************************************
-mirror  clra
-        ldb     <scr
+mirror  ldd     <scr
         addd    #ZTOP+SP        D = ring line after the last final one
-        subd    #200
-        bls     mr9             none at 200 or above
+        subd    #RINGB
+        bls     mr9             none at RINGB or above
         cmpd    #SP
         blo     mr0
         ldd     #SP
 mr0     stb     <cnt            lines to copy (1..SP)
-        clra
-        ldb     <scr
+        ldd     <scr
         addd    #ZTOP+SP
         subb    <cnt
-        sbca    #0              D = first line to copy (>= 200)
+        sbca    #0              D = first line to copy (>= RINGB)
         std     <tmp
         jsr     mrmap
         stb     $FFA2
@@ -380,7 +387,7 @@ mr0     stb     <cnt            lines to copy (1..SP)
         ldb     #XOFF
         tfr     d,u             U = source
         ldd     <tmp
-        subd    #200
+        subd    #RINGB
         jsr     mrmap
         stb     $FFA4
         incb
@@ -406,21 +413,20 @@ mr9     rts
         ifdef   CHECK
 *************************************************************
 * check: at the last scroll position before the wrap, every displayed
-* line at ring 200 or above must equal its copy 200 lines lower
+* line at ring RINGB or above must equal its copy RINGB lines lower
 * (bar lines 0-1 excluded: they never have a copy B)
 *************************************************************
-ckwrap  lda     <scr
-        cmpa    #200-SP
+ckwrap  ldd     <scr
+        cmpd    #RINGB-SP
         bne     ck9
         ldx     <chkn
         leax    1,x
         stx     <chkn
-        lda     #4              first screen line at ring >= 200
+        lda     #4              first screen line at ring >= RINGB
 ck1     sta     <ystar
         tfr     a,b
         clra
-        addb    <scr
-        adca    #0
+        addd    <scr
         std     <tmp            ring line L = scr + y
         jsr     mrmap
         stb     $FFA2
@@ -428,7 +434,7 @@ ck1     sta     <ystar
         ldb     #XOFF
         tfr     d,u
         ldd     <tmp
-        subd    #200
+        subd    #RINGB
         jsr     mrmap
         stb     $FFA4
         adda    #$80

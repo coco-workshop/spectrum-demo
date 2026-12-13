@@ -82,6 +82,22 @@ ovr     rmb     2               MEASURE builds: updates that overran 2 frames
 chkn    rmb     2               CHECK builds: wraps checked
 chkerr  rmb     2               CHECK builds: lines whose two copies differ
 chky    rmb     1               CHECK builds: last bad screen line
+* horizon-lines mode
+rp      rmb     2               history row being drawn
+ry      rmb     2               this row's height -> screen line table
+sp      rmb     2               this row's segment table
+xa      rmb     1               cell being drawn
+wc      rmb     1               cells left in the segment
+py      rmb     1               previous column's line (for the join)
+bt      rmb     1               bottom line of a vertical span
+cw      rmb     2               this row's colour word
+ep      rmb     2               erase-list pointer
+epend0  rmb     2               end of buffer 0's erase list
+epend1  rmb     2               end of buffer 1's erase list
+bb      rmb     1               back buffer (0/1)
+hi      rmb     1               history slot of the newest row
+krow    rmb     1               row counter
+jcol    rmb     1               column counter
 prevt   rmb     1               mkjobs: left neighbour's edge line
 tl      rmb     1               mkjobs: scratch
 spec    rmb     NCOL            peak heights 0..HMAX
@@ -213,6 +229,10 @@ ibl     sta     ,x+
         andcc   #$AF            FIRQ and IRQ on
         else
         andcc   #$EF            IRQ only
+        endc
+
+        ifdef   HORIZON
+        jmp     hinit
         endc
 
 *************************************************************
@@ -871,9 +891,238 @@ mb6     stu     ,x++
         bne     mb3
         rts
 
+        ifdef   HORIZON
+*************************************************************
+* HORIZON-LINES MODE
+* Two screen buffers, 320x200x16 with 160-byte lines:
+*   buffer 0 at physical $00000 (pages $00-$03), buffer 1 at $08000
+*   ($04-$07). The back buffer is mapped at $4000-$BFFF while drawing.
+* Each buffer has an erase list (addresses of every 2-byte cell drawn)
+* in its own page ($08, $09), mapped at $C000-$DFFF. Before a buffer is
+* drawn again, exactly those cells are cleared.
+* Rows: NR spectra of history, row 0 (newest) in front, drawn front to
+* back with a floating horizon per 4-pixel cell (hz): a cell is drawn
+* only above everything already drawn in its column.
+*************************************************************
+LISTPG  equ     $08
+EPMAX   equ     $DFF0           erase list full: stop recording/drawing
+
+hinit   clr     $FF9F           no HVEN: 160-byte lines
+        clr     $FF9D
+        clr     $FF9E           show buffer 0
+        ldd     #$C000
+        std     <epend0
+        std     <epend1
+        clr     <bb
+        lda     #1
+        sta     <bb             draw into buffer 1 first
+        clr     <hi
+        ldx     #hist           empty history
+hi0     clr     ,x+
+        cmpx    #hist+NR*NCH
+        bne     hi0
+
+hloop   lda     <bb             map the back buffer and its erase list
+        lsla
+        lsla
+        sta     $FFA2
+        inca
+        sta     $FFA3
+        inca
+        sta     $FFA4
+        inca
+        sta     $FFA5
+        lda     <bb
+        adda    #LISTPG
+        sta     $FFA6
+        ldu     #$C000          erase what this buffer showed last time
+        ldd     #0
+        tst     <bb
+        bne     he1
+        ldx     <epend0
+        bra     he2
+he1     ldx     <epend1
+he2     stx     <tmp
+        ifdef   HNOERASE
+        ldu     <tmp
+        endc
+he3     cmpu    <tmp
+        beq     he4
+        std     [,u++]
+        bra     he3
+he4
+        ifndef  NOSPECT
+        jsr     spect           new spectrum -> history (pairs of columns)
+        endc
+        jsr     hpush
+        ifndef  HNODRAW
+        jsr     hdraw
+        else
+        ldd     #$C000
+        std     <ep
+        endc
+        ldd     <ep             remember this buffer's erase list
+        tst     <bb
+        bne     he5
+        std     <epend0
+        bra     he6
+he5     std     <epend1
+he6     ldx     <ticks          (updates)
+        leax    1,x
+        stx     <ticks
+        ldd     #0              show the buffer just drawn. The GIME takes the
+        tst     <bb             start address at (or just before) frame sync,
+        beq     he7             so write it now and erase the old buffer only
+        ldd     #$1000          after the next frame sync (physical $08000 >> 3)
+he7     sta     $FF9D
+        stb     $FF9E
+        jsr     waitfs
+        lda     <bb
+        eora    #1
+        sta     <bb
+        bra     hloop
+
+* hpush: newest spectrum into the history ring, 64 -> 32 columns (pair max)
+hpush   lda     <hi
+        inca
+        cmpa    #NR
+        blo     hp1
+        clra
+hp1     sta     <hi
+        ldb     #NCH
+        mul
+        addd    #hist
+        tfr     d,y
+        ldx     #spec
+hp2     lda     ,x+
+        cmpa    ,x+
+        bhs     hp3
+        lda     -1,x
+hp3     sta     ,y+
+        cmpx    #spec+NCOL
+        bne     hp2
+        rts
+
+* hdraw: all rows, front to back
+hdraw   ldd     #$C000
+        std     <ep
+        ldx     #hz             horizon: nothing drawn yet
+        ldd     #$C8C8          200
+hz0     std     ,x++
+        cmpx    #hz+80
+        bne     hz0
+        clr     <krow
+hd1     lda     <hi             history row = newest - krow
+        suba    <krow
+        bpl     hd2
+        adda    #NR
+hd2     ldb     #NCH
+        mul
+        addd    #hist
+        std     <rp
+        ldb     <krow           row tables
+        lda     #6
+        mul
+        addd    #rdesc
+        tfr     d,x
+        ldd     ,x
+        std     <ry
+        ldd     2,x
+        std     <sp
+        ldd     4,x
+        std     <cw
+        ldx     <rp             first column's line: no join at the left end
+        ldb     ,x
+        ldx     <ry
+        lda     b,x
+        sta     <py
+        lda     #NCH
+        sta     <jcol
+hd3     ldx     <rp             h of this column
+        ldb     ,x+
+        stx     <rp
+        ldx     <ry             A = its line
+        lda     b,x
+        ldx     <sp             first cell, width
+        ldb     ,x+
+        stb     <xa
+        ldb     ,x+
+        stb     <wc
+        stx     <sp
+        tst     <wc
+        beq     hd9             column too narrow in this row: skipped
+        ldb     <py             join: from the previous column's line
+        sta     <py
+        stb     <bt
+        cmpa    <bt
+        bls     hd4             A = top, bt = bottom
+        sta     <bt
+        tfr     b,a
+hd4     ldx     #hz
+        ldb     <xa
+        abx
+        bsr     hspan
+        dec     <wc
+        beq     hd9
+hd5     leax    1,x             rest of the segment at this column's line
+        inc     <xa
+        lda     <py
+        sta     <bt
+        bsr     hspan
+        dec     <wc
+        bne     hd5
+hd9     dec     <jcol
+        bne     hd3
+        inc     <krow
+        lda     <krow
+        cmpa    #NR
+        lbne    hd1
+        rts
+
+* hspan: cell xa, lines A (top) .. bt (bottom); X -> hz[xa].
+* Draws the part above the horizon and lowers the horizon to A.
+hspan   ldb     ,x              visible bottom = min(bt, hz-1)
+        decb
+        cmpb    <bt
+        bhs     hs1
+        stb     <bt
+hs1     cmpa    <bt
+        bhi     hs9             nothing visible
+        sta     ,x
+        pshs    x
+        ldu     <ep
+        cmpu    #EPMAX
+        bhs     hs8             erase list full
+        ldx     #lt             X = cell address on line A
+        tfr     a,b
+        abx
+        abx
+        ldx     ,x
+        ldb     <xa
+        lslb
+        abx
+        ldb     <bt
+        pshs    a
+        subb    ,s+
+        incb                    lines
+        ldy     <cw
+hs2     sty     ,x
+        stx     ,u++
+        leax    160,x
+        decb
+        bne     hs2
+        stu     <ep
+hs8     puls    x
+hs9     rts
+        endc
+
 *************************************************************
         include tables.inc
 jobtab  rmb     8*NCOL
+        ifdef   HORIZON
+hz      rmb     80
+hist    rmb     NR*NCH
+        endc
 barbuf  rmb     2*NCOL
 
         end     start

@@ -80,6 +80,45 @@ bytes_("kicks", kicks)
 bytes_("bass", bass)
 bytes_("arp", arp)
 bytes_("mel", mel)
+
+# ---- horizon-lines mode -------------------------------------------------
+# Screen 320x200x16 with 160-byte lines; cells of 4 pixels (2 bytes), 80 across.
+NR = 12                      # rows of history, row 0 in front
+NCH = 32                     # frequency columns (pairs of the 64 spectrum columns)
+HOR_Y = 30                   # line the rows converge towards
+FRONT_Y = 192                # front row baseline
+FRONT_H = 1.4                # front row: lines per unit of height (HMAX 40 -> 56 lines)
+FRONT_W = 72                 # front row width in cells (288 pixels)
+ZD = 0.18                    # depth step per row
+out.append(f"NR      equ     {NR}")
+out.append(f"NCH     equ     {NCH}")
+out.append("lt")             # line base address in the $4000 window, 160-byte lines
+for i in range(0, 200, 8):
+    out.append("        fdb     " + ",".join(f"${0x4000 + 160 * y:04X}" for y in range(i, i + 8)))
+rowcol = [15, 5, 5, 4, 4, 3, 3, 2, 2, 1, 1, 1]
+assert len(rowcol) >= NR
+out.append("rdesc")          # per row: y table, segment table, colour word
+for k in range(NR):
+    out.append(f"        fdb     ry{k},rs{k},${rowcol[k] * 0x1111:04X}")
+for k in range(NR):
+    z = 1 + k * ZD
+    base = HOR_Y + (FRONT_Y - HOR_Y) / z
+    ys = [round(base - h * FRONT_H / z) for h in range(HMAX + 1)]
+    assert min(ys) >= 0 and max(ys) <= 199
+    out.append(f"ry{k}")
+    for i in range(0, HMAX + 1, 16):
+        out.append("        fcb     " + ",".join(str(v) for v in ys[i:i + 16]))
+    w = FRONT_W / z
+    x0 = 40 - w / 2
+    bounds = [round(x0 + j * w / NCH) for j in range(NCH + 1)]
+    assert bounds[0] >= 0 and bounds[-1] <= 80
+    out.append(f"rs{k}")             # per column: first cell, width in cells (0 = skipped)
+    segs = []
+    for j in range(NCH):
+        segs += [bounds[j], bounds[j + 1] - bounds[j]]
+    for i in range(0, len(segs), 16):
+        out.append("        fcb     " + ",".join(str(v) for v in segs[i:i + 16]))
+
 # unrolled vertical span: X = bottom line, enter at spane[n-1] to write n lines
 SPANMAX = 96                               # the 3-page window holds 96 lines
 out.append(f"SPANMAX equ     {SPANMAX}")

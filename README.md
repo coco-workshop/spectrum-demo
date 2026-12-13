@@ -7,32 +7,39 @@ The CoCo plays its own music on the built-in 6-bit DAC. The spectrum comes strai
 
 ![SPECTRUM in XRoar, 1987 GIME emulation](docs/xroar-gime87.png)
 
-## Status: v0.1.0, first prototype
+## Status: v0.2.0
 
 | | |
 |---|---|
 | Music | 3 square-wave voices mixed into the DAC by a GIME timer FIRQ every 4 scanlines (GIME87: about 3925 Hz); 60 Hz sequencer, 32-step loop (kick, bass, arpeggio, melody) |
 | Spectrum | per note: a peak in its semitone column, half height beside it, the 3rd and 5th harmonics; the kick adds a falling slope at the low end |
 | Display | 320x200x16, 256-byte lines (HVEN). The picture is moved by the screen start ($FF9D/$FF9E), 4 lines every 2 frames; only the new front row is drawn |
+| Screen memory | a 1792-line ring over physical pages $00-$37. When the start address wraps, picture line L is shown from L-1592: lines are copied there as they leave the front row, and the front row is written to both places in the last 11 updates before the wrap |
 | Free-CPU bar | top line: white = idle time in the last update, grey marks at 25/50/75 % |
 
-### Measured (XRoar 1.13.1, 1987 GIME, 2026-12-13)
+### Measured (XRoar 1.13.1, 1987 GIME, 512K, 2026-12-13)
 
-| Build | Result |
+Timed against the music sample count (3925 per second), not the wall clock.
+
+| | |
 |---|---|
-| Music + display | **21 updates/s; target 30.** One update takes about 2.86 frames instead of 2; no idle time. Timed against the music sample count |
-| No music, no front row, no bar | 81 % of the CPU idle (sequencer, spectrum and job building only) |
+| Update rate | **29.85-29.87 per second** (target 29.97: one update per 2 frames) |
+| Overruns | 4 updates per wrap took longer than 2 frames, all in the double-write stretch; a wrap comes every 398 updates (about 13 s) |
+| CPU per update | normal updates about 20 % idle; the double-write updates about 3 % idle on average |
+| Music interrupt | about 19,700 of the 59,660 cycles in 2 frames (33 %) |
+| Picture copies | CHECK build: both copies of every displayed line compared at the last update before each wrap; 5 wraps, 0 differences |
 
 **Not yet done:** real hardware, listening to the sound (the emulator ran without audio output here), the 1986 GIME
 (its timer counts one line more, so the music would play about 20 % flat).
 
 ### Next
 
-1. Unrolled vertical span writes (now 21 cycles per line).
-2. Write each screen line once and copy it to the second half of the ring buffer when it leaves the drawing area,
-   instead of writing every line twice.
+The horizon-lines (perspective) mode.
 
-Then the horizon-lines (perspective) mode.
+### How the speed was found
+
+Each step was measured on its own (see [CHANGELOG.md](CHANGELOG.md)): unrolled line writes gave little; writing each
+line once instead of twice, a cheaper job builder, and drawing without clipping gave most of it.
 
 ## Building
 
@@ -42,6 +49,17 @@ Needs lwtools (lwasm) and Python 3.
 sh build.sh          # -> build/SPECTRUM.BIN
 ```
 
+Test and measurement switches (pass them to `build.sh`):
+
+| Switch | Effect |
+|---|---|
+| `-DMEASURE` | counts music samples (`scnt`) and updates that overran 2 frames (`ovr`); read them with the devenv tools |
+| `-DCHECK` | compares both copies of the picture before each wrap (`chkn` wraps checked, `chkerr` bad lines) |
+| `-DNOMUSIC`, `-DNOFRONT`, `-DNOBAR`, `-DNOMKJOBS`, `-DNOSPECT`, `-DNOMKBAR`, `-DNOSEQ` | leave one part out, to measure its cost |
+
+The emulator setup used for testing (lwtools and XRoar on a virtual display, memory reads over XRoar's GDB target) is
+described in coco-workshop/neo-private, `tools/devenv`.
+
 `src/gen_tables.py` writes `src/tables.inc` (note increments for the sample rate, the song, palette, colours).
 
 ## Running
@@ -50,7 +68,7 @@ sh build.sh          # -> build/SPECTRUM.BIN
 LOADM"SPECTRUM":EXEC
 ```
 
-Reset to exit. Needs 512K: the ring buffer uses physical pages $20-$2C.
+Reset to exit. Needs 512K: the ring buffer uses physical pages $00-$37.
 
 ## Licence
 

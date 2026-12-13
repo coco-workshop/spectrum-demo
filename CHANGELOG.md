@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.2.0 (2026-12-13)
+
+Speed: from 21.0 to 29.85 updates per second (target 29.97), measured in XRoar with the 1987 GIME.
+
+- Unrolled vertical span writes (21.0 -> 21.9 updates/s).
+- Each picture line is written once; lines are copied to their second place as they leave the front row, and the
+  front row is written twice only just before the wrap (-> 27.8).
+- Faster job builder; the `tops` table is gone (-> 28.3).
+- Column drawing without clipping; the job builder stores each span's entry into the unrolled stores (-> 29.8).
+- Ring buffer over pages $00-$37 (1792 lines, 16-bit scroll position): the wrap comes every 398 updates instead of
+  every 50 (-> 29.85; 4 overruns per wrap).
+- Build switches for measuring: `-DMEASURE`, `-DCHECK`, and switches that leave one part out.
+
 ## v0.1.0 (2026-12-13)
 
 First prototype.

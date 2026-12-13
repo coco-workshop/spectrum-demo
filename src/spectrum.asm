@@ -78,9 +78,10 @@ scnt    rmb     2               music samples (MEASURE builds)
 chkn    rmb     2               CHECK builds: wraps checked
 chkerr  rmb     2               CHECK builds: lines whose two copies differ
 chky    rmb     1               CHECK builds: last bad screen line
+prevt   rmb     1               mkjobs: left neighbour's edge line
+tl      rmb     1               mkjobs: scratch
 spec    rmb     NCOL            peak heights 0..HMAX
-tops    rmb     NCOL            new edge line per column
-pmax    rmb     NCOL            lowest edge line drawn last tick
+pmax    rmb     NCOL            lowest edge line drawn last tick (must follow spec)
 dpend   equ     *
 
         setdp   $0D
@@ -135,7 +136,7 @@ icl     pshu    d,x
 idp     clr     ,x+
         cmpx    #dpend
         bne     idp
-        ldx     #tops
+        ldx     #pmax
         lda     #BASEY
 ibl     sta     ,x+
         cmpx    #dpend
@@ -728,13 +729,6 @@ sc5     lda     <vol1
         lda     <vol2
         ldb     <note2
         jsr     npeak
-        ldx     #spec           edge line = BASEY - height
-        ldu     #tops
-sc6     lda     #BASEY
-        suba    ,x+
-        sta     ,u+
-        cmpx    #spec+NCOL
-        bne     sc6
         rts
 
 * npeak: A = volume*4, B = note; peaks at the note, neighbours, harmonics
@@ -789,42 +783,39 @@ pk9     rts
 * erase span clears from below the edge down to last tick's lowest edge
 * pixel (moved up SP lines by the scroll)
 *************************************************************
-mkjobs  ldy     #jobtab
-        ldx     #0
-mj1     lda     tops,x
-        tfr     x,d
-        tstb
-        beq     mj2
-        lda     tops-1,x        left neighbour
-        bra     mj3
-mj2     lda     tops,x
-mj3     ldb     tops,x
-        sta     <tmp
-        cmpb    <tmp
-        bhs     mj4
-        exg     a,b             A = min, B = max
-mj4     sta     ,y
-        stb     1,y
-        incb                    erase from max+1
-        lda     pmax,x
-        suba    #SP             ...to last lowest edge, scrolled
-        stb     2,y
-        sta     3,y
-        cmpa    2,y
-        bhs     mj5
-        lda     #$FF            empty
-        sta     2,y
-        clr     3,y
-mj5     ldb     1,y
-        stb     pmax,x
-        ldb     spec,x          colour by height
-        lslb
+mkjobs  ldx     #spec
+        ldy     #jobtab
         ldu     #colw
+        lda     #BASEY          column 0 joins itself
+        suba    ,x
+        sta     <prevt
+mj1     lda     #BASEY
+        suba    ,x              A = edge line (BASEY - height)
+        ldb     <prevt          B = left neighbour's
+        sta     <prevt
+        stb     <tl
+        cmpa    <tl
+        bls     mj2
+        exg     a,b
+mj2     sta     ,y              A = top of the edge span
+        stb     1,y             B = bottom
+        lda     NCOL,x          last tick's bottom...
+        stb     NCOL,x          ...replaced by this tick's
+        suba    #SP             ...moved up by the scroll = end of erase
+        incb                    erase starts below the edge
+        stb     <tl
+        cmpa    <tl
+        bhs     mj3
+        ldb     #$FF            nothing to erase
+        clra
+mj3     stb     2,y
+        sta     3,y
+        ldb     ,x+             colour by height
+        lslb
         ldd     b,u
         std     4,y
         leay    6,y
-        leax    1,x
-        cmpx    #NCOL
+        cmpx    #spec+NCOL
         bne     mj1
         rts
 

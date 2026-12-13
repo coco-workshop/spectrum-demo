@@ -221,23 +221,33 @@ main    ldx     <ticks
         ifndef  NOFRONT
         jsr     zone
         endc
+        ifndef  NOSEQ
         jsr     seq
+        endc
 
         jsr     waitfs          ---- frame B
+        ifndef  NOSEQ
         jsr     seq
+        endc
         ldd     <idle
         std     <lidle
         ldd     #0
         std     <idle
+        ifndef  NOMKBAR
         jsr     mkbar
+        endc
+        ifndef  NOSPECT
         jsr     spect
+        endc
         lda     <scr
         adda    #SP
         cmpa    #200
         blo     msc
         suba    #200
 msc     sta     <scr
+        ifndef  NOMKJOBS
         jsr     mkjobs
+        endc
         bra     main
 
 *************************************************************

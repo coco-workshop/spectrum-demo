@@ -1,10 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Docs and source comments: old names removed; the display is described as computed from the notes. Program
+  unchanged.
+
 ## v0.4.0 (2026-12-13)
 
-- Renamed: repository visualizer-demo (was spectrum-demo), program `VISUAL.BIN` / `VISUAL.DSK`
-  (`LOADM"VISUAL":EXEC`), source `src/visual.asm`. "Spectrum" suggested frequency analysis (the display is computed
-  from the notes) and is easily read as the ZX Spectrum.
+- New names: repository visualizer-demo, program `VISUAL.BIN` / `VISUAL.DSK` (`LOADM"VISUAL":EXEC`), source
+  `src/visual.asm`.
 - Four songs on keys 1-4, 256 steps each: A minor 128 bpm (29.9 s), C major 150 bpm (25.6 s), D minor ballad 90 bpm
   (42.7 s), E minor 150 bpm (25.6 s). Written as chords and melody phrases in `gen_tables.py`, with a style per song;
   melody rests. The 60 Hz IRQ reads keys 1-4.
@@ -12,7 +16,7 @@
   with 0-9 overruns in about 14 s depending on the song. The key scan itself costs almost nothing.
 - Checked in XRoar: song switching, SPACE, CHECK build (3 wraps, 0 bad lines), recorded audio (continuous, pitches
   right). The test disk was reported to run fine.
-- Release files: `VISUAL.BIN`, `VISUAL.DSK` (`LOADM"VISUAL":EXEC`); `SPECTRUM.*` removed.
+- Release files: `VISUAL.BIN`, `VISUAL.DSK` (`LOADM"VISUAL":EXEC`), replacing the old program and disk files.
 
 ## v0.3.0 (2026-12-13)
 
@@ -27,13 +31,13 @@
 - The sequencer runs on a 60 Hz GIME vertical-border IRQ instead of the waterfall's main loop.
 - Waterfall unchanged otherwise: 29.83-29.87 updates/s; CHECK build 5 wraps, 0 bad lines.
 - README: first run on a real CoCo 3 (GIME87) of v0.2.1: free-CPU bar moves between about 17 % and 30 % idle; no
-  visible or audible hitch; music sounds right. The README now says plainly that the spectrum is computed from the
+  visible or audible hitch; music sounds right. The README now says plainly that the display is computed from the
   notes, not measured from the sound.
 
 ## v0.2.1 (2026-12-13)
 
-- Release includes `SPECTRUM.DSK` (RS-DOS disk image with `SPECTRUM.BIN`); `build.sh` makes it with the new
-  `tools/mkdsk.py`. Checked in XRoar: `DIR` and `LOADM"SPECTRUM":EXEC`. Program unchanged.
+- Release includes a disk image (RS-DOS, with the program); `build.sh` makes it with the new `tools/mkdsk.py`.
+  Checked in XRoar: `DIR` and `LOADM`/`EXEC`. Program unchanged.
 
 ## v0.2.0 (2026-12-13)
 
@@ -53,7 +57,7 @@ Speed: from 21.0 to 29.85 updates per second (target 29.97), measured in XRoar w
 First prototype.
 
 - 3-voice square-wave music on the built-in DAC (GIME timer FIRQ, every 4 scanlines) with a 60 Hz sequencer.
-- Spectrum from the notes being played: semitone columns, neighbours, 3rd and 5th harmonics, kick slope.
+- Display computed from the notes being played: semitone columns, neighbours, 3rd and 5th harmonics, kick slope.
 - Waterfall display in 320x200x16 with 256-byte lines; hardware scroll through a 400-line ring buffer (every
   line written at L and L+200); only the new front row is drawn.
 - Free-CPU bar.

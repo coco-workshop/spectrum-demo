@@ -2,7 +2,7 @@
 
 A real-time music visualizer for the Tandy Color Computer 3, in 6809 assembly, with two display modes.
 
-The CoCo plays its own music on the built-in 6-bit DAC. The spectrum is **computed from the notes being played**
+The CoCo plays its own music on the built-in 6-bit DAC. The display is **computed from the notes being played**
 (which semitone each voice plays and how loud), not measured from the sound: there is no sampling and no FFT, and it
 only shows this program's own music. It is drawn in 320x200 with 16 colours, either as a scrolling "waterfall" or as
 a perspective "horizon lines" landscape. **SPACE** switches between them.
@@ -16,7 +16,7 @@ a perspective "horizon lines" landscape. **SPACE** switches between them.
 | | |
 |---|---|
 | Music | 3 square-wave voices mixed into the DAC by a GIME timer FIRQ every 4 scanlines (GIME87: about 3925 Hz); sequencer on a 60 Hz vertical-border IRQ; four songs (keys 1-4), see below |
-| Spectrum | per note: a peak in its semitone column, half height beside it, the 3rd and 5th harmonics; the kick adds a falling slope at the low end |
+| Display | per note: a peak in its semitone column, half height beside it, the 3rd and 5th harmonics; the kick adds a falling slope at the low end |
 | Waterfall | 256-byte lines (HVEN). The picture is moved by the screen start ($FF9D/$FF9E), 4 lines every 2 frames; only the new front row is drawn. Free-CPU bar on the top line (white = idle time in the last update, grey marks at 25/50/75 %) |
 | Waterfall memory | a 1472-line ring over physical pages $00-$2D. When the start address wraps, picture line L is shown from L-1272: lines are copied there as they leave the front row, and the front row is written to both places in the last 11 updates before the wrap |
 | Horizon lines | 160-byte lines, two screen buffers ($2E-$31, $32-$35) flipped by the screen start. 8 rows of history (32 columns: louder of each pair of semitones) in perspective, newest in front, drawn front to back with a floating horizon per 4-pixel cell; columns joined by vertical lines; colour by depth. Each buffer keeps a list of what it drew ($36, $37) and clears exactly that before it is drawn again |
@@ -55,7 +55,7 @@ Rows and peak height are build settings (`HZ_NR`, `HZ_H`).
 
 ### Real hardware (CoCo 3 with GIME87, 2026-12-13)
 
-Waterfall (v0.2.1, then named `SPECTRUM.DSK`): runs from the disk; the picture matches the emulator. Free-CPU bar (idle time in the last
+Waterfall (v0.2.1): runs from the disk; the picture matches the emulator. Free-CPU bar (idle time in the last
 update): seen moving between about 17 % and 30 % (low end read from a photo: 11-12 of 64 columns; high end observed
 by eye). XRoar averaged about 20 % on normal updates (range not recorded). By eye and ear: no visible or audible
 hitch, and the music sounds right. The update rate and the overruns themselves were not measured on hardware.

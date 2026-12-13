@@ -35,7 +35,7 @@ HBUF1   equ     $32             horizon buffer 1: pages $32-$35
 LISTPG  equ     $36             horizon erase lists: pages $36 (buffer 0), $37 (buffer 1)
 RINGB   equ     RPAGES*32-200   ring line L and L-RINGB hold the same picture line
 VB      equ     SCRPG*1024      screen start for ring line 0 (physical >> 3)
-NOTEC   equ     8               spectrum column of note 0 (C2)
+NOTEC   equ     8               display column of note 0 (C2)
 DWSTART equ     RINGB+ZTOP-199  from this scroll position on, the front row is also
 *                               written to the second copy (lines still being drawn
 *                               when the scroll wraps)
@@ -1120,7 +1120,7 @@ he3     cmpu    <tmp
         bra     he3
 he4
         ifndef  NOSPECT
-        jsr     spect           new spectrum -> history (pairs of columns)
+        jsr     spect           new column heights -> history (pairs of columns)
         endc
         jsr     hpush
         ifndef  HNODRAW
@@ -1153,7 +1153,7 @@ he7     sta     $FF9D
         lbne    wfenter         SPACE: switch to the waterfall
         lbra    hloop
 
-* hpush: newest spectrum into the history ring, 64 -> 32 columns (pair max)
+* hpush: newest column heights into the history ring, 64 -> 32 columns (pair max)
 hpush   lda     <hi
         inca
         cmpa    #NR

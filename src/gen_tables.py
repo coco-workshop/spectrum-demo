@@ -162,7 +162,7 @@ for i, (tempo, style, phrases) in enumerate(songs):
 # Screen 320x200x16 with 160-byte lines; cells of 4 pixels (2 bytes), 80 across.
 import os
 NR = int(os.environ.get("HZ_NR", 8))    # rows of history, row 0 in front
-NCH = 32                     # frequency columns (pairs of the 64 spectrum columns)
+NCH = 32                     # columns (pairs of the 64 display columns)
 HOR_Y = 30                   # line the rows converge towards
 FRONT_Y = 192                # front row baseline
 FRONT_H = float(os.environ.get("HZ_H", 0.7))  # front row: lines per unit of height (0.7: HMAX 40 -> 28 lines)

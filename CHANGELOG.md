@@ -1,12 +1,18 @@
 # Changelog
 
-## Unreleased
+## v0.4.0 (2026-12-13)
 
 - Renamed: repository visualizer-demo (was spectrum-demo), program `VISUAL.BIN` / `VISUAL.DSK`
   (`LOADM"VISUAL":EXEC`), source `src/visual.asm`. "Spectrum" suggested frequency analysis (the display is computed
   from the notes) and is easily read as the ZX Spectrum.
-- Four songs on keys 1-4, 256 steps each (25.6-42.7 s). Horizon-lines speed now depends on the song: 8.41-10.02
-  updates/s in XRoar (1987 GIME); waterfall 29.80-29.89.
+- Four songs on keys 1-4, 256 steps each: A minor 128 bpm (29.9 s), C major 150 bpm (25.6 s), D minor ballad 90 bpm
+  (42.7 s), E minor 150 bpm (25.6 s). Written as chords and melody phrases in `gen_tables.py`, with a style per song;
+  melody rests. The 60 Hz IRQ reads keys 1-4.
+- Horizon-lines speed now depends on the song: 8.41-10.02 updates/s in XRoar (1987 GIME); waterfall 29.80-29.89,
+  with 0-9 overruns in about 14 s depending on the song. The key scan itself costs almost nothing.
+- Checked in XRoar: song switching, SPACE, CHECK build (3 wraps, 0 bad lines), recorded audio (continuous, pitches
+  right). The test disk was reported to run fine.
+- Release files: `VISUAL.BIN`, `VISUAL.DSK` (`LOADM"VISUAL":EXEC`); `SPECTRUM.*` removed.
 
 ## v0.3.0 (2026-12-13)
 

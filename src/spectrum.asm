@@ -976,7 +976,8 @@ he6     ldx     <ticks          (updates)
         ldd     #$1000          after the next frame sync (physical $08000 >> 3)
 he7     sta     $FF9D
         stb     $FF9E
-        jsr     waitfs
+        lda     $FF02           clear a frame sync seen during drawing: the
+        jsr     waitfs          wait must end at one that comes after the write
         lda     <bb
         eora    #1
         sta     <bb

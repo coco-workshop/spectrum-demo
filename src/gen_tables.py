@@ -83,20 +83,21 @@ bytes_("mel", mel)
 
 # ---- horizon-lines mode -------------------------------------------------
 # Screen 320x200x16 with 160-byte lines; cells of 4 pixels (2 bytes), 80 across.
-NR = 12                      # rows of history, row 0 in front
+import os
+NR = int(os.environ.get("HZ_NR", 12))   # rows of history, row 0 in front
 NCH = 32                     # frequency columns (pairs of the 64 spectrum columns)
 HOR_Y = 30                   # line the rows converge towards
 FRONT_Y = 192                # front row baseline
-FRONT_H = 1.4                # front row: lines per unit of height (HMAX 40 -> 56 lines)
+FRONT_H = float(os.environ.get("HZ_H", 1.4))  # front row: lines per unit of height (1.4: HMAX 40 -> 56 lines)
 FRONT_W = 72                 # front row width in cells (288 pixels)
-ZD = 0.18                    # depth step per row
+ZD = 0.18 * 11 / (NR - 1)    # depth step per row (same total depth for any NR)
 out.append(f"NR      equ     {NR}")
 out.append(f"NCH     equ     {NCH}")
 out.append("lt")             # line base address in the $4000 window, 160-byte lines
 for i in range(0, 200, 8):
     out.append("        fdb     " + ",".join(f"${0x4000 + 160 * y:04X}" for y in range(i, i + 8)))
-rowcol = [15, 5, 5, 4, 4, 3, 3, 2, 2, 1, 1, 1]
-assert len(rowcol) >= NR
+rowcol12 = [15, 5, 5, 4, 4, 3, 3, 2, 2, 1, 1, 1]   # front (bright) to back (dark)
+rowcol = [rowcol12[round(k * 11 / (NR - 1))] for k in range(NR)]
 out.append("rdesc")          # per row: y table, segment table, colour word
 for k in range(NR):
     out.append(f"        fdb     ry{k},rs{k},${rowcol[k] * 0x1111:04X}")

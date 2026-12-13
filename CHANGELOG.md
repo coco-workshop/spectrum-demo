@@ -1,9 +1,20 @@
 # Changelog
 
-## Unreleased
+## v0.3.0 (2026-12-13)
 
-- README: first run on a real CoCo 3 (GIME87); free-CPU bar moves between about 17 % and 30 % idle; no visible or
-  audible hitch; music sounds right.
+- Horizon-lines mode: perspective landscape of the last 8 spectra, two flipped screen buffers, floating horizon per
+  4-pixel cell, vertical joins, colour by depth, per-buffer erase lists. 10.05 updates/s in XRoar (1987 GIME).
+  - The variants measured: 12 rows 5.99/s, 8 rows 8.48/s, 8 rows with half-height peaks 10.02/s (chosen).
+  - Fixed: the old buffer was sometimes erased while still on screen. The frame-sync flag was usually already set
+    when an update finished (drawing takes several frames), so the wait returned at once. It is now cleared after
+    the new start address is written.
+- SPACE switches between the modes; the 60 Hz IRQ watches the key. The modes use separate memory and carry on where
+  they were. The waterfall ring is now pages $00-$2D (1472 lines); the horizon mode uses $2E-$37.
+- The sequencer runs on a 60 Hz GIME vertical-border IRQ instead of the waterfall's main loop.
+- Waterfall unchanged otherwise: 29.83-29.87 updates/s; CHECK build 5 wraps, 0 bad lines.
+- README: first run on a real CoCo 3 (GIME87) of v0.2.1: free-CPU bar moves between about 17 % and 30 % idle; no
+  visible or audible hitch; music sounds right. The README now says plainly that the spectrum is computed from the
+  notes, not measured from the sound.
 
 ## v0.2.1 (2026-12-13)
 

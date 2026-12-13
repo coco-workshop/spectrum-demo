@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- README: first run on a real CoCo 3 (GIME87); free-CPU bar about 17-19 % idle in one photo, matching XRoar.
+- README: first run on a real CoCo 3 (GIME87); free-CPU bar moves between about 17 % and 30 % idle.
 
 ## v0.2.1 (2026-12-13)
 

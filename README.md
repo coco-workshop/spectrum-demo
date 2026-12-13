@@ -31,9 +31,10 @@ Timed against the music sample count (3925 per second), not the wall clock.
 
 ### Real hardware (CoCo 3 with GIME87, 2026-12-13)
 
-Runs from `SPECTRUM.DSK`; the picture matches the emulator. Free-CPU bar read from one photo of the screen:
-about 11-12 of 64 columns, i.e. 17-19 % idle in that update (XRoar: about 20 % on normal updates). One reading,
-good to about a column; the update rate and the overruns near the wrap were not measured on hardware.
+Runs from `SPECTRUM.DSK`; the picture matches the emulator. Free-CPU bar (idle time in the last update): seen
+moving between about 17 % and 30 % (low end read from a photo: 11-12 of 64 columns; high end observed by eye).
+XRoar averaged about 20 % on normal updates (range not recorded). The bar changes with how much of the front
+row has to be redrawn. The update rate and the overruns near the wrap were not measured on hardware.
 
 **Not yet done:** update rate and overruns on hardware, how the music sounds, the 1986 GIME (its timer counts one
 line more, so the music would play about 20 % flat).

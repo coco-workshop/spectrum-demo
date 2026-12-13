@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- README: first run on a real CoCo 3 (GIME87); free-CPU bar moves between about 17 % and 30 % idle.
+- README: first run on a real CoCo 3 (GIME87); free-CPU bar moves between about 17 % and 30 % idle; no visible or
+  audible hitch; music sounds right.
 
 ## v0.2.1 (2026-12-13)
 

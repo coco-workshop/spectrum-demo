@@ -29,6 +29,9 @@ VB      equ     $8000           physical $40000 >> 3
 SCRPG   equ     $20             first 8K page of the ring
 STEPF   equ     7               frames per sequencer step
 NOTEC   equ     8               spectrum column of note 0 (C2)
+DWSTART equ     ZTOP+1          from this scroll position on, the front row is also
+*                               written to the second copy (lines still being drawn
+*                               when the scroll wraps)
 
 *************************************************************
 * direct page $0D00
@@ -72,6 +75,9 @@ tmp     rmb     2
 frames  rmb     2               frame count (FS edges seen)
 ticks   rmb     2               tick count
 scnt    rmb     2               music samples (MEASURE builds)
+chkn    rmb     2               CHECK builds: wraps checked
+chkerr  rmb     2               CHECK builds: lines whose two copies differ
+chky    rmb     1               CHECK builds: last bad screen line
 spec    rmb     NCOL            peak heights 0..HMAX
 tops    rmb     NCOL            new edge line per column
 pmax    rmb     NCOL            lowest edge line drawn last tick
@@ -220,6 +226,10 @@ main    ldx     <ticks
         sta     <zb
         ifndef  NOFRONT
         jsr     zone
+        jsr     mirror
+        endc
+        ifdef   CHECK
+        jsr     ckwrap
         endc
         ifndef  NOSEQ
         jsr     seq
@@ -315,33 +325,14 @@ zone    lda     <za
         clra
         ldb     <scr
         std     <lb
-        jsr     region
-        ldb     #200
-        subb    <scr            y where copy A crosses ring line 200
-        stb     <ystar
-        cmpb    <zb
-        bls     zn1
-        clra                    all of copy A below 200: B = A + 200
-        ldb     <scr
-        addd    #200
-        std     <lb
-        jmp     region
-zn1     cmpb    <za
-        bhi     zn2
-        clra                    all of copy A at 200 or above: B = A - 200
-        ldb     <scr
-        subd    #200
-        std     <lb
-        jmp     region
-zn2     decb                    split
-        stb     <yhi
-        clra
-        ldb     <scr
-        addd    #200
-        std     <lb
-        jsr     region
-        lda     <ystar
-        sta     <ylo
+        jsr     region          copy A: ring line scr+y, always
+        lda     <mode
+        beq     zn9             the bar never needs copy B
+        lda     <scr
+        cmpa    #DWSTART
+        blo     zn9
+        lda     <za             near the wrap: all front-row lines are at
+        sta     <ylo            ring 200 or above; copy B is 200 lower
         lda     <zb
         sta     <yhi
         clra
@@ -349,6 +340,126 @@ zn2     decb                    split
         subd    #200
         std     <lb
         jmp     region
+zn9     rts
+
+*************************************************************
+* mirror: the SP lines at ZTOP..ZTOP+SP-1 are final after this tick's
+* drawing; if they are at ring 200 or above, copy them 200 lines lower
+* (source at $4000-$7FFF, destination at $8000-$BFFF)
+*************************************************************
+mirror  clra
+        ldb     <scr
+        addd    #ZTOP+SP        D = ring line after the last final one
+        subd    #200
+        bls     mr9             none at 200 or above
+        cmpd    #SP
+        blo     mr0
+        ldd     #SP
+mr0     stb     <cnt            lines to copy (1..SP)
+        clra
+        ldb     <scr
+        addd    #ZTOP+SP
+        subb    <cnt
+        sbca    #0              D = first line to copy (>= 200)
+        std     <tmp
+        jsr     mrmap
+        stb     $FFA2
+        incb
+        stb     $FFA3
+        adda    #$40
+        ldb     #XOFF
+        tfr     d,u             U = source
+        ldd     <tmp
+        subd    #200
+        jsr     mrmap
+        stb     $FFA4
+        incb
+        stb     $FFA5
+        adda    #$80
+        ldb     #XOFF
+        tfr     d,y             Y = destination
+mr1     lda     #NCOL/2         4 bytes per pass
+        sta     <ystar          (free here: zone is done)
+mr2     pulu    d,x
+        std     ,y++
+        stx     ,y++
+        dec     <ystar
+        bne     mr2
+        leau    256-2*NCOL,u
+        leay    256-2*NCOL,y
+        dec     <cnt
+        bne     mr1
+        lda     #$3D            BASIC's page back at $A000
+        sta     $FFA5
+mr9     rts
+
+        ifdef   CHECK
+*************************************************************
+* check: at the last scroll position before the wrap, every displayed
+* line at ring 200 or above must equal its copy 200 lines lower
+* (bar lines 0-1 excluded: they never have a copy B)
+*************************************************************
+ckwrap  lda     <scr
+        cmpa    #200-SP
+        bne     ck9
+        ldx     <chkn
+        leax    1,x
+        stx     <chkn
+        lda     #4              first screen line at ring >= 200
+ck1     sta     <ystar
+        tfr     a,b
+        clra
+        addb    <scr
+        adca    #0
+        std     <tmp            ring line L = scr + y
+        jsr     mrmap
+        stb     $FFA2
+        adda    #$40
+        ldb     #XOFF
+        tfr     d,u
+        ldd     <tmp
+        subd    #200
+        jsr     mrmap
+        stb     $FFA4
+        adda    #$80
+        ldb     #XOFF
+        tfr     d,y
+        ldb     #2*NCOL
+ck2     lda     ,u+
+        cmpa    ,y+
+        bne     ck3
+        decb
+        bne     ck2
+        bra     ck4
+ck3     ldx     <chkerr
+        leax    1,x
+        stx     <chkerr
+        lda     <ystar
+        sta     <chky
+ck4     lda     <ystar
+        inca
+        cmpa    #200
+        bne     ck1
+ck9     rts
+        endc
+
+* mrmap: D = ring line -> B = its 8K page, A = its line within the page
+mrmap   pshs    d
+        lsra
+        rorb
+        lsra
+        rorb
+        lsra
+        rorb
+        lsra
+        rorb
+        lsra
+        rorb
+        addb    #SCRPG
+        lda     1,s
+        anda    #31
+        leas    2,s
+        rts
 
 *************************************************************
 * region: map 3 pages at $4000-$9FFF, then draw lines ylo..yhi

@@ -33,7 +33,6 @@ HBUF1   equ     $32             horizon buffer 1: pages $32-$35
 LISTPG  equ     $36             horizon erase lists: pages $36 (buffer 0), $37 (buffer 1)
 RINGB   equ     RPAGES*32-200   ring line L and L-RINGB hold the same picture line
 VB      equ     SCRPG*1024      screen start for ring line 0 (physical >> 3)
-STEPF   equ     7               frames per sequencer step
 NOTEC   equ     8               spectrum column of note 0 (C2)
 DWSTART equ     RINGB+ZTOP-199  from this scroll position on, the front row is also
 *                               written to the second copy (lines still being drawn
@@ -103,6 +102,13 @@ krow    rmb     1               row counter
 jcol    rmb     1               column counter
 keyprev rmb     1               SPACE state at the last poll ($08 = up)
 keyhit  rmb     1               set by irq on a new press of SPACE
+kdig    rmb     1               keys 1-4 at the last poll (bit set = up)
+tkick   rmb     2               song tracks
+tbass   rmb     2
+tarp    rmb     2
+tmel    rmb     2
+tempo   rmb     1               frames per step
+slen    rmb     1               steps (0 = 256)
 prevt   rmb     1               mkjobs: left neighbour's edge line
 tl      rmb     1               mkjobs: scratch
 spec    rmb     NCOL            peak heights 0..HMAX
@@ -218,6 +224,13 @@ ibl     sta     ,x+
         lda     #TIMERN
         sta     $FF95           LSB first, the MSB write starts it
         clr     $FF94
+        lda     #$0F            keys 1-4 up
+        sta     <kdig
+        ifndef  SONG
+SONG    equ     0               start-up song (0-3 = keys 1-4)
+        endc
+        lda     #SONG
+        jsr     setsong
 * sequencer: IRQ at each vertical border (60 Hz), independent of the
 * main loop's update rate
         lda     #$7E            JMP irq at the IRQ secondary vector
@@ -659,6 +672,9 @@ jb2     leay    8,y
 * irq: GIME vertical border, once per frame
 *************************************************************
 irq     lda     $FF92           acknowledge
+        ifndef  NODIGITS
+        jsr     digits          keys 1-4: song
+        endc
         jsr     seq
         lda     #$7F            SPACE: column 7, row 3 (0 = down)
         sta     $FF02
@@ -675,13 +691,95 @@ irq     lda     $FF92           acknowledge
 iq9     rti
 
 *************************************************************
+* digits: a new press of 1-4 starts that song (called from irq)
+* keys 1-4: columns 1-4 ($FD $FB $F7 $EF), row 4
+*************************************************************
+digits  clra                    A = song number being looked at
+        ldb     #$FD
+dg1     stb     $FF02
+        pshs    b
+        ldb     $FF00
+        andb    #$10            0 = down
+        bne     dg3             up: remember it
+        pshs    a               down: new press if it was up before
+        ldb     #1
+        tsta
+        beq     dg2b
+dg2a    lslb
+        deca
+        bne     dg2a
+dg2b    andb    <kdig
+        beq     dg2c            already down before
+        lda     ,s
+        jsr     setsong
+dg2c    puls    a
+        pshs    a               clear its 'up' bit
+        ldb     #1
+        tsta
+        beq     dg2e
+dg2d    lslb
+        deca
+        bne     dg2d
+dg2e    comb
+        andb    <kdig
+        stb     <kdig
+        puls    a
+        bra     dg4
+dg3     pshs    a               set its 'up' bit
+        ldb     #1
+        tsta
+        beq     dg3b
+dg3a    lslb
+        deca
+        bne     dg3a
+dg3b    orb     <kdig
+        stb     <kdig
+        puls    a
+dg4     puls    b
+        inca
+        orcc    #$01            next column: rotate the 0 left
+        rolb
+        cmpa    #4
+        bne     dg1
+        ldb     #$FF
+        stb     $FF02
+        rts
+
+* setsong: A = song 0-3; start it from the beginning
+setsong ldx     #songtab
+        ldb     #10
+        mul                     (A*B: A = song)
+        leax    d,x
+        lda     ,x
+        sta     <tempo
+        lda     1,x
+        sta     <slen
+        ldd     2,x
+        std     <tkick
+        ldd     4,x
+        std     <tbass
+        ldd     6,x
+        std     <tarp
+        ldd     8,x
+        std     <tmel
+        clr     <step
+        clr     <seqf
+        clr     <kickf
+        clr     <vol0
+        clr     <vol1
+        clr     <vol2
+        clr     <bvol
+        rts
+
+*************************************************************
 * seq: 60 Hz sequencer and envelopes (called from irq)
 *************************************************************
 seq     dec     <seqf
-        bpl     sq5
-        lda     #STEPF-1
+        lbpl    sq5
+        lda     <tempo
+        deca
         sta     <seqf
-        ldx     #kicks
+        ldx     <tkick
         ldb     <step
         abx
         lda     ,x
@@ -689,7 +787,7 @@ seq     dec     <seqf
         lda     #KICKLEN
         sta     <kickf
         sta     <kickt
-sq1     ldx     #bass
+sq1     ldx     <tbass
         ldb     <step
         abx
         lda     ,x
@@ -698,26 +796,32 @@ sq1     ldx     #bass
         sta     <note0
         lda     #18*4
         sta     <bvol
-sq2     ldx     #arp
+sq2     ldx     <tarp
         ldb     <step
         abx
         lda     ,x
         sta     <note1
         lda     #12*4
         sta     <vol1
-        ldx     #mel
+        ldx     <tmel
         ldb     <step
         abx
         lda     ,x
-        cmpa    #$FF
+        cmpa    #$FF            hold
         beq     sq3
-        sta     <note2
+        cmpa    #$FE            rest
+        bne     sq4
+        clr     <vol2
+        bra     sq3
+sq4     sta     <note2
         lda     #16*4
         sta     <vol2
 sq3     ldb     <step
         incb
-        andb    #31
-        stb     <step
+        cmpb    <slen           (0 = 256 steps: wraps by itself)
+        bne     sq3a
+        clrb
+sq3a    stb     <step
 * voice 0: kick (pitch drop) or bass
 sq5     ldb     <kickf
         beq     sq6

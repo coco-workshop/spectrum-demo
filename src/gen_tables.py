@@ -53,33 +53,110 @@ for h in range(HMAX + 1):
     colw.append(c * 0x1111)
 words("colw", colw)
 
-# song: 32 sixteenth steps, chords Am F C G, 8 steps each
+# ---- songs ----------------------------------------------------------------
+# Four songs, keys 1-4. A song is a list of phrases; a phrase is one chord and
+# 8 sixteenth steps of melody. Bass, arpeggio and kick follow the song's style.
+# Melody tokens: a note ("E5", "F#5", "Bb4"), "." = hold, "r" = rest.
+# Table values: note 0 = C2 ... 47 = B5; $FF = hold, $FE = rest (melody only).
 NONE = 0xFF
-C2 = 0
+REST = 0xFE
+NAMES = "C C# D D# E F F# G G# A A# B".split()
+FLATS = {"Db": "C#", "Eb": "D#", "Gb": "F#", "Ab": "G#", "Bb": "A#"}
 def n(name, octv):
-    return "C C# D D# E F F# G G# A A# B".split().index(name) + 12 * (octv - 2)
-chords = [("A", ["A", "C", "E"], [0, 0, 1]), ("F", ["F", "A", "C"], [0, 0, 1]),
-          ("C", ["C", "E", "G"], [0, 0, 0]), ("G", ["G", "B", "D"], [0, 0, 1])]
-kicks, bass, arp, mel = [], [], [], []
-melody = [[40, NONE, NONE, 38, 40, NONE, 43, NONE],
-          [45, NONE, NONE, 43, 41, NONE, 40, NONE],
-          [43, NONE, NONE, 40, 36, NONE, 38, NONE],
-          [38, NONE, NONE, 35, 31, NONE, 35, 38]]
-for ci, (root, tones, up) in enumerate(chords):
-    rn = n(root, 2)
-    tn = [n(t, 3) + 12 * u for t, u in zip(tones, up)]
-    pat = [tn[0], tn[1], tn[2], tn[0] + 12]
-    for s in range(8):
-        kicks.append(1 if s % 4 == 0 else 0)
-        bass.append(rn if s % 4 == 2 else NONE)
-        arp.append(pat[s % 4])
-        mel.append(melody[ci][s])
-for v in arp + [x for x in bass + mel if x != NONE]:
-    assert 0 <= v < NNOTES, v
-bytes_("kicks", kicks)
-bytes_("bass", bass)
-bytes_("arp", arp)
-bytes_("mel", mel)
+    return NAMES.index(FLATS.get(name, name)) + 12 * (octv - 2)
+def note(tok):
+    return n(tok[:-1], int(tok[-1]))
+CHORDS = {"Am": ("A", 0, 3, 7), "Em": ("E", 0, 3, 7), "Dm": ("D", 0, 3, 7), "Gm": ("G", 0, 3, 7),
+          "C": ("C", 0, 4, 7), "F": ("F", 0, 4, 7), "G": ("G", 0, 4, 7), "D": ("D", 0, 4, 7),
+          "A": ("A", 0, 4, 7), "Bb": ("Bb", 0, 4, 7)}
+# styles: kick steps (in 8), bass steps (in 8), arpeggio pattern (index into root, 3rd, 5th, octave)
+STYLES = {
+    "steady":  dict(kick=[0, 4], bass=[2, 6], arp=[0, 1, 2, 3]),
+    "bouncy":  dict(kick=[0, 4, 6], bass=[0, 3, 4], arp=[0, 2, 3, 2]),
+    "ballad":  dict(kick=[0], bass=[0], arp=[0, 1, 2, 1]),
+    "driving": dict(kick=[0, 2, 4, 6], bass=[0, 1, 2, 3, 4, 5, 6, 7], arp=[0, 2, 3, 2]),
+}
+def phr(chord, mel):
+    toks = mel.split()
+    assert len(toks) == 8, (chord, mel)
+    return (chord, toks)
+def build(phrases, style):
+    st = STYLES[style]
+    kicks, bass, arp, mel = [], [], [], []
+    for chord, toks in phrases:
+        root, *iv = CHORDS[chord]
+        rn = n(root, 2)                                 # bass: octave 2
+        r3 = n(root, 3)                                 # arpeggio: octave 3
+        tones = [r3, r3 + iv[1], r3 + iv[2], r3 + 12]
+        for s in range(8):
+            kicks.append(1 if s in st["kick"] else 0)
+            bass.append(rn if s in st["bass"] else NONE)
+            arp.append(tones[st["arp"][s % 4]])
+            t = toks[s]
+            mel.append(NONE if t == "." else REST if t == "r" else note(t))
+    for v in arp + [x for x in bass + mel if x < REST]:
+        assert 0 <= v < NNOTES, v
+    assert len(kicks) <= 256
+    return kicks, bass, arp, mel
+
+# Song 1: A minor, 128 bpm (7 frames per step). Verse, verse 2, bridge, bridge 2, twice.
+A1 = [phr("Am", "E5 . . D5 E5 . G5 ."), phr("F", "A5 . . G5 F5 . E5 ."),
+      phr("C", "G5 . . E5 C5 . D5 ."), phr("G", "D5 . . B4 G4 . B4 D5")]
+A2 = [phr("Am", "E5 . A5 . G5 . E5 ."), phr("F", "F5 . E5 . D5 . C5 ."),
+      phr("C", "E5 . G5 . E5 . C5 ."), phr("G", "D5 . . . B4 . . .")]
+B1 = [phr("F", "C5 . . . A4 . C5 ."), phr("G", "D5 . . . B4 . D5 ."),
+      phr("Em", "E5 . . . G5 . E5 ."), phr("Am", "A5 . . . . . . .")]
+B2 = [phr("F", "A5 . G5 . F5 . E5 ."), phr("G", "D5 . E5 . F5 . G5 ."),
+      phr("Em", "G5 . . E5 . . B4 ."), phr("Am", "A4 . . . . . . .")]
+song1 = (7, "steady", A1 + A2 + B1 + B2 + A1 + A2 + B1 + B2)
+
+# Song 2: C major, 150 bpm (6 frames per step), bouncy.
+P1 = [phr("C", "C5 . E5 . G5 . E5 ."), phr("G", "D5 . G5 . B4 . D5 ."),
+      phr("Am", "C5 . E5 . A5 . G5 ."), phr("F", "F5 . E5 . D5 . C5 .")]
+P2 = [phr("C", "E5 . . . G5 . . ."), phr("G", "G5 . F5 . E5 . D5 ."),
+      phr("Am", "E5 . . . C5 . . ."), phr("F", "D5 . . . . . . .")]
+P3 = [phr("Dm", "F5 . . . A5 . . ."), phr("G", "G5 . . . F5 . . ."),
+      phr("C", "E5 . . . G5 . E5 ."), phr("Am", "C5 . . . . . . .")]
+P4 = [phr("F", "A4 . C5 . F5 . A5 ."), phr("G", "B4 . D5 . G5 . B5 ."),
+      phr("C", "C5 . E5 . G5 . E5 ."), phr("C", "C5 . . . r . . .")]
+song2 = (6, "bouncy", P1 + P2 + P1 + P3 + P1 + P2 + P4 + P4)
+
+# Song 3: D minor ballad, 90 bpm (10 frames per step).
+Q1 = [phr("Dm", "D5 . . . F5 . . ."), phr("Bb", "D5 . . . . . C5 ."),
+      phr("F", "C5 . . . A4 . . ."), phr("C", "G4 . . . . . . .")]
+Q2 = [phr("Dm", "A4 . . . D5 . E5 ."), phr("Bb", "F5 . . . E5 . D5 ."),
+      phr("F", "C5 . . . F5 . . ."), phr("C", "E5 . . . . . . .")]
+Q3 = [phr("Gm", "G4 . . . Bb4 . D5 ."), phr("A", "C#5 . . . E5 . . ."),
+      phr("Dm", "D5 . . . F5 . A5 ."), phr("A", "G5 . F5 . E5 . . .")]
+Q4 = [phr("Dm", "D5 . . . . . . ."), phr("Bb", "r . . . . . . ."),
+      phr("Gm", "Bb4 . . . A4 . . ."), phr("A", "A4 . . . . . . .")]
+song3 = (10, "ballad", Q1 + Q2 + Q1 + Q3 + Q1 + Q2 + Q3 + Q4)
+
+# Song 4: E minor, 150 bpm (6 frames per step), driving.
+R1 = [phr("Em", "E5 . . E5 . . G5 ."), phr("Em", "F#5 . E5 . D5 . B4 ."),
+      phr("C", "C5 . . C5 . . E5 ."), phr("D", "D5 . . . F#5 . A5 .")]
+R2 = [phr("Em", "B5 . . . G5 . . ."), phr("Em", "A5 . G5 . F#5 . E5 ."),
+      phr("C", "G5 . . . E5 . . ."), phr("D", "F#5 . . . . . . .")]
+R3 = [phr("Em", "r . . . . . . ."), phr("Em", "r . . . . . . ."),
+      phr("C", "r . . . . . . ."), phr("D", "D5 . E5 . F#5 . A5 .")]
+R4 = [phr("Am", "A5 . . . E5 . . ."), phr("C", "G5 . . . E5 . . ."),
+      phr("D", "F#5 . . . D5 . . ."), phr("Em", "E5 . . . r . . .")]
+song4 = (6, "driving", R1 + R2 + R1 + R3 + R1 + R2 + R4 + R4)
+
+out.append("songtab")       # per song: frames per step, length (0 = 256), kick, bass, arp, melody
+songs = [song1, song2, song3, song4]
+for i, (tempo, style, phrases) in enumerate(songs):
+    out.append(f"        fcb     {tempo},{(len(phrases) * 8) & 255}")
+    out.append(f"        fdb     s{i}k,s{i}b,s{i}a,s{i}m")
+for i, (tempo, style, phrases) in enumerate(songs):
+    k, b, a, m = build(phrases, style)
+    secs = len(k) * tempo / 59.94
+    out.append(f"* song {i + 1}: {style}, {len(k)} steps, {secs:.1f} s")
+    bytes_(f"s{i}k", k)
+    bytes_(f"s{i}b", b)
+    bytes_(f"s{i}a", a)
+    bytes_(f"s{i}m", m)
+    print(f"song {i + 1}: {len(k)} steps, {secs:.1f} s")
 
 # ---- horizon-lines mode -------------------------------------------------
 # Screen 320x200x16 with 160-byte lines; cells of 4 pixels (2 bytes), 80 across.

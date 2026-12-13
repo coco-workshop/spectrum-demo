@@ -1,0 +1,748 @@
+*************************************************************
+* SPECTRUM - CoCo 3 music spectrum waterfall, prototype step 1
+*
+* - 3-voice square-wave music on the built-in 6-bit DAC, mixed in a
+*   GIME timer FIRQ every 4 scanlines (GIME87: about 3925 Hz)
+* - a 60 Hz sequencer plays a 32-step loop (kick, bass, arpeggio,
+*   melody); the spectrum comes from the notes being played, no FFT
+* - waterfall: 320x200x16, 256-byte lines (HVEN), hardware scroll via
+*   the screen start ($FF9D/$FF9E). Every 2 frames ("tick") the picture
+*   moves up SP lines and only the new front row is drawn.
+* - ring buffer: 400 lines (pages $20-$2C, physical $40000), every
+*   line written at L and L+200 so the start address can wrap.
+* - top 2 lines: free-CPU bar (white = idle time in the last tick,
+*   grey ticks at 25/50/75 %).
+*
+* Build: sh build.sh   (or: python3 gen_tables.py, then)
+*        lwasm -9 --format=decb -o SPECTRUM.BIN spectrum.asm
+* Run:   LOADM"SPECTRUM":EXEC   (reset to exit)
+* Licence: GPL-3.0-or-later
+*************************************************************
+
+SP      equ     4               lines scrolled per tick
+HMAX    equ     40              tallest peak, lines
+BASEY   equ     195             front-row baseline (screen line)
+ZTOP    equ     BASEY-HMAX      first line the front row can touch
+NCOL    equ     64              columns of 4 pixels (2 bytes)
+XOFF    equ     16              first byte of column 0
+VB      equ     $8000           physical $40000 >> 3
+SCRPG   equ     $20             first 8K page of the ring
+STEPF   equ     7               frames per sequencer step
+NOTEC   equ     8               spectrum column of note 0 (C2)
+
+*************************************************************
+* direct page $0D00
+*************************************************************
+        org     $0D00
+ph0     rmb     2
+inc0    rmb     2
+vol0    rmb     1               volumes are level*4 (DAC bits 7-2)
+ph1     rmb     2
+inc1    rmb     2
+vol1    rmb     1
+ph2     rmb     2
+inc2    rmb     2
+vol2    rmb     1
+acc     rmb     1
+note0   rmb     1
+note1   rmb     1
+note2   rmb     1
+bvol    rmb     1
+kickf   rmb     1
+kickt   rmb     1               kick started during this tick
+seqf    rmb     1
+step    rmb     1
+fpar    rmb     1
+scr     rmb     1               ring line shown at screen line 0
+idle    rmb     2
+lidle   rmb     2
+barstep rmb     2
+barlen  rmb     1
+mode    rmb     1               0 = bar zone, 1 = front-row zone
+za      rmb     1
+zb      rmb     1
+ylo     rmb     1
+yhi     rmb     1
+lb      rmb     2               ring line of screen line 0, this copy
+kk      rmb     1               address high byte = y + kk
+cb      rmb     1
+cnt     rmb     1
+ystar   rmb     1               zone: first line of copy B's second part
+tmp     rmb     2
+frames  rmb     2               frame count (FS edges seen)
+ticks   rmb     2               tick count
+scnt    rmb     2               music samples (MEASURE builds)
+spec    rmb     NCOL            peak heights 0..HMAX
+tops    rmb     NCOL            new edge line per column
+pmax    rmb     NCOL            lowest edge line drawn last tick
+dpend   equ     *
+
+        setdp   $0D
+
+*************************************************************
+        org     $0E00
+start   orcc    #$50
+        lds     #$0D00          own stack: BASIC's (near $7F00) is inside the $4000-$9FFF window
+        lda     #$0D
+        tfr     a,dp
+        sta     $FFD9           1.79 MHz
+        lda     #$4C            CoCo 3 mode, MMU, GIME interrupts off
+        sta     $FF90
+        clr     $FF92
+        clr     $FF93
+        lda     $FF01           PIA0: HS/FS flags only, sound mux = DAC
+        anda    #$F6
+        sta     $FF01
+        lda     $FF03
+        anda    #$F6
+        sta     $FF03
+        lda     $FF23           sound on
+        ora     #$08
+        sta     $FF23
+
+        ldx     #$FFB0
+        ldu     #pal
+        ldb     #16
+ipal    lda     ,u+
+        sta     ,x+
+        decb
+        bne     ipal
+
+* clear the ring, pages $20-$2C
+        lda     #SCRPG
+        sta     <tmp
+icp     lda     <tmp
+        sta     $FFA2
+        ldu     #$6000
+        ldd     #0
+        ldx     #0
+icl     pshu    d,x
+        cmpu    #$4000
+        bne     icl
+        inc     <tmp
+        lda     <tmp
+        cmpa    #SCRPG+13
+        bne     icp
+
+* clear direct-page variables, set the edge tables to the baseline
+        ldx     #$0D00
+idp     clr     ,x+
+        cmpx    #dpend
+        bne     idp
+        ldx     #tops
+        lda     #BASEY
+ibl     sta     ,x+
+        cmpx    #dpend
+        bne     ibl
+
+* video: 320x200x16, 256-byte lines, ring line 0 at the top
+        lda     #$80
+        sta     $FF98
+        lda     #$3E
+        sta     $FF99
+        clr     $FF9C
+        ldd     #VB
+        sta     $FF9D
+        stb     $FF9E
+        lda     #$80
+        sta     $FF9F
+
+* calibrate: idle count over one tick (2 frames) with nothing running
+        jsr     waitfs
+        ldd     #0
+        std     <idle
+        jsr     waitfs
+        jsr     waitfs
+        ldd     <idle
+        lsra                    /64 -> one bar column
+        rorb
+        lsra
+        rorb
+        lsra
+        rorb
+        lsra
+        rorb
+        lsra
+        rorb
+        lsra
+        rorb
+        std     <barstep
+        ldd     #0
+        std     <idle
+        std     <lidle
+
+        jsr     spect
+        jsr     mkjobs
+        jsr     mkbar
+
+* music: FIRQ from the GIME timer at line rate
+        lda     #$7E            JMP firq at the FIRQ secondary vector
+        sta     $FEF4
+        ldx     #firq
+        stx     $FEF5
+        clr     $FF91           TINS = 0: count scanlines
+        lda     #$20            timer -> FIRQ
+        sta     $FF93
+        lda     #TIMERN
+        sta     $FF95           LSB first, the MSB write starts it
+        clr     $FF94
+        lda     #$5C            FEN on
+        sta     $FF90
+        ifndef  NOMUSIC
+        andcc   #$BF            FIRQ on (IRQ stays masked)
+        endc
+
+*************************************************************
+* main loop: frame A draws, frame B prepares
+*************************************************************
+main    ldx     <ticks
+        leax    1,x
+        stx     <ticks
+        jsr     waitfs          ---- frame A
+        lda     <scr            new screen start
+        ldb     #32
+        mul
+        addd    #VB
+        sta     $FF9D
+        stb     $FF9E
+        ifndef  NOBAR
+        clr     <mode           bar, lines 0-1
+        clr     <za
+        lda     #1
+        sta     <zb
+        jsr     zone
+        endc
+        lda     #1              front row, lines ZTOP-199
+        sta     <mode
+        lda     #ZTOP
+        sta     <za
+        lda     #199
+        sta     <zb
+        ifndef  NOFRONT
+        jsr     zone
+        endc
+        jsr     seq
+
+        jsr     waitfs          ---- frame B
+        jsr     seq
+        ldd     <idle
+        std     <lidle
+        ldd     #0
+        std     <idle
+        jsr     mkbar
+        jsr     spect
+        lda     <scr
+        adda    #SP
+        cmpa    #200
+        blo     msc
+        suba    #200
+msc     sta     <scr
+        jsr     mkjobs
+        bra     main
+
+*************************************************************
+* wait for the PIA FS flag, counting idle loops (13 cycles each)
+*************************************************************
+waitfs  ldx     <idle
+wfl     leax    1,x
+        lda     $FF03
+        bpl     wfl
+        stx     <idle
+        lda     $FF02
+        ldx     <frames
+        leax    1,x
+        stx     <frames
+        rts
+
+*************************************************************
+* FIRQ: mix three square waves into the DAC
+*************************************************************
+firq    pshs    d
+        lda     $FF93           acknowledge
+        ldd     <ph0
+        addd    <inc0
+        std     <ph0
+        rola                    C = top bit of the phase
+        ldb     #0
+        sbcb    #0              $FF or 0
+        andb    <vol0
+        stb     <acc
+        ldd     <ph1
+        addd    <inc1
+        std     <ph1
+        rola
+        ldb     #0
+        sbcb    #0
+        andb    <vol1
+        addb    <acc
+        stb     <acc
+        ldd     <ph2
+        addd    <inc2
+        std     <ph2
+        rola
+        ldb     #0
+        sbcb    #0
+        andb    <vol2
+        addb    <acc
+        orb     #$02            keep RS-232 out at mark
+        stb     $FF20
+        ifdef   MEASURE
+        inc     <scnt+1
+        bne     fq1
+        inc     <scnt
+fq1
+        endc
+        puls    d
+        rti
+
+*************************************************************
+* zone: run za..zb for copy A (ring line scr+y) and copy B (+-200)
+*************************************************************
+zone    lda     <za
+        sta     <ylo
+        lda     <zb
+        sta     <yhi
+        clra
+        ldb     <scr
+        std     <lb
+        jsr     region
+        ldb     #200
+        subb    <scr            y where copy A crosses ring line 200
+        stb     <ystar
+        cmpb    <zb
+        bls     zn1
+        clra                    all of copy A below 200: B = A + 200
+        ldb     <scr
+        addd    #200
+        std     <lb
+        jmp     region
+zn1     cmpb    <za
+        bhi     zn2
+        clra                    all of copy A at 200 or above: B = A - 200
+        ldb     <scr
+        subd    #200
+        std     <lb
+        jmp     region
+zn2     decb                    split
+        stb     <yhi
+        clra
+        ldb     <scr
+        addd    #200
+        std     <lb
+        jsr     region
+        lda     <ystar
+        sta     <ylo
+        lda     <zb
+        sta     <yhi
+        clra
+        ldb     <scr
+        subd    #200
+        std     <lb
+        jmp     region
+
+*************************************************************
+* region: map 3 pages at $4000-$9FFF, then draw lines ylo..yhi
+*************************************************************
+region  ldd     <lb
+        addb    <ylo
+        adca    #0              D = ring line of ylo
+        std     <tmp
+        lsra
+        rorb
+        lsra
+        rorb
+        lsra
+        rorb
+        lsra
+        rorb
+        lsra
+        rorb
+        addb    #SCRPG
+        stb     $FFA2
+        incb
+        stb     $FFA3
+        incb
+        stb     $FFA4
+        lda     <tmp+1
+        anda    #31
+        adda    #$40
+        suba    <ylo
+        sta     <kk
+        lda     <mode
+        bne     rg1
+        jmp     dobar
+rg1
+        ifndef  NOSTRIP
+        jsr     strip
+        endc
+        jmp     jobs
+
+* bar: copy barbuf (128 bytes) to each line ylo..yhi
+dobar   lda     <ylo
+db1     pshs    a
+        adda    <kk
+        ldb     #XOFF
+        tfr     d,x
+        ldy     #barbuf
+        ldb     #NCOL
+db2     ldu     ,y++
+        stu     ,x++
+        decb
+        bne     db2
+        puls    a
+        cmpa    <yhi
+        beq     db3
+        inca
+        bra     db1
+db3     rts
+
+* strip: clear lines 200-SP..199 (scrolled in from the old top)
+strip   lda     #200-SP
+st1     cmpa    <ylo
+        blo     st3
+        cmpa    <yhi
+        bhi     st4
+        pshs    a
+        adda    <kk
+        ldb     #XOFF+2*NCOL
+        tfr     d,u
+        ldd     #0
+        ldx     #0
+        ldy     #0
+        lda     #21
+        sta     <cnt
+        clra
+st2     pshu    d,x,y           21 x 6 + 2 = 128 bytes
+        dec     <cnt
+        bne     st2
+        pshu    d
+        puls    a
+st3     inca
+        cmpa    #200
+        bne     st1
+st4     rts
+
+* jobs: per column an edge span (colour) and an erase span (0)
+jobs    ldy     #jobtab
+        lda     #XOFF
+        sta     <cb
+jb1     lda     ,y              edge y1
+        ldb     1,y             edge y2
+        ldu     4,y             colour word
+        bsr     span
+        ifndef  NOERASE
+        lda     2,y             erase y1
+        ldb     3,y             erase y2
+        ldu     #0
+        bsr     span
+        endc
+        leay    6,y
+        lda     <cb
+        adda    #2
+        sta     <cb
+        cmpa    #XOFF+2*NCOL
+        bne     jb1
+        rts
+
+* span: write U to the column's 2 bytes, lines A..B clipped to ylo..yhi
+span    cmpb    <ylo
+        blo     sp9
+        cmpa    <yhi
+        bhi     sp9
+        cmpa    <ylo
+        bhs     sp1
+        lda     <ylo
+sp1     cmpb    <yhi
+        bls     sp2
+        ldb     <yhi
+sp2     stb     <cnt
+        cmpa    <cnt
+        bhi     sp9             empty
+        pshs    a
+        subb    ,s
+        incb
+        stb     <cnt            line count
+        puls    a
+        adda    <kk
+        ldb     <cb
+        tfr     d,x
+        ldb     <cnt
+sp3     stu     ,x
+        leax    256,x
+        decb
+        bne     sp3
+sp9     rts
+
+*************************************************************
+* seq: 60 Hz sequencer and envelopes
+*************************************************************
+seq     dec     <seqf
+        bpl     sq5
+        lda     #STEPF-1
+        sta     <seqf
+        ldx     #kicks
+        ldb     <step
+        abx
+        lda     ,x
+        beq     sq1
+        lda     #KICKLEN
+        sta     <kickf
+        sta     <kickt
+sq1     ldx     #bass
+        ldb     <step
+        abx
+        lda     ,x
+        cmpa    #$FF
+        beq     sq2
+        sta     <note0
+        lda     #18*4
+        sta     <bvol
+sq2     ldx     #arp
+        ldb     <step
+        abx
+        lda     ,x
+        sta     <note1
+        lda     #12*4
+        sta     <vol1
+        ldx     #mel
+        ldb     <step
+        abx
+        lda     ,x
+        cmpa    #$FF
+        beq     sq3
+        sta     <note2
+        lda     #16*4
+        sta     <vol2
+sq3     ldb     <step
+        incb
+        andb    #31
+        stb     <step
+* voice 0: kick (pitch drop) or bass
+sq5     ldb     <kickf
+        beq     sq6
+        decb
+        stb     <kickf
+        lslb
+        ldx     #kickinc
+        abx
+        ldd     ,x
+        std     <inc0
+        lda     #21*4
+        sta     <vol0
+        bra     sq7
+sq6     ldb     <note0
+        lslb
+        ldx     #inctab
+        abx
+        ldd     ,x
+        std     <inc0
+        lda     <bvol
+        sta     <vol0
+        cmpa    #8*4            bass decays to level 8
+        bls     sq7
+        suba    #4
+        sta     <bvol
+* voice 1: arpeggio, short pluck
+sq7     ldb     <note1
+        lslb
+        ldx     #inctab
+        abx
+        ldd     ,x
+        std     <inc1
+        lda     <vol1
+        suba    #8
+        bcc     sq8
+        clra
+sq8     sta     <vol1
+* voice 2: melody, slow decay to level 6
+        ldb     <note2
+        lslb
+        ldx     #inctab
+        abx
+        ldd     ,x
+        std     <inc2
+        com     <fpar
+        beq     sq9
+        lda     <vol2
+        cmpa    #6*4
+        bls     sq9
+        suba    #4
+        sta     <vol2
+sq9     rts
+
+*************************************************************
+* spect: decay the peaks, add the playing notes, make the edge lines
+*************************************************************
+spect   ldx     #spec
+sc1     ldb     ,x
+        beq     sc2
+        tfr     b,a             h - h/4 - 1
+        lsra
+        lsra
+        pshs    a
+        subb    ,s+
+        decb
+sc2     stb     ,x+
+        cmpx    #spec+NCOL
+        bne     sc1
+        lda     <kickt          kick: broad low burst
+        beq     sc4
+        clr     <kickt
+        clra
+        ldb     #HMAX
+sc3     pshs    d
+        jsr     peak
+        puls    d
+        inca
+        subb    #4
+        cmpa    #NOTEC
+        bne     sc3
+sc4     lda     <vol0           voices with level > 0 (not during kick)
+        ldb     <kickf
+        bne     sc5
+        ldb     <note0
+        jsr     npeak
+sc5     lda     <vol1
+        ldb     <note1
+        jsr     npeak
+        lda     <vol2
+        ldb     <note2
+        jsr     npeak
+        ldx     #spec           edge line = BASEY - height
+        ldu     #tops
+sc6     lda     #BASEY
+        suba    ,x+
+        sta     ,u+
+        cmpx    #spec+NCOL
+        bne     sc6
+        rts
+
+* npeak: A = volume*4, B = note; peaks at the note, neighbours, harmonics
+npeak   lsra                    level*4 -> height = level*2
+        beq     np9
+        sta     <cnt
+        addb    #NOTEC
+        stb     <tmp            column
+        tfr     b,a
+        ldb     <cnt
+        bsr     peak
+        lda     <tmp
+        deca
+        ldb     <cnt
+        lsrb
+        bsr     peak
+        lda     <tmp
+        inca
+        ldb     <cnt
+        lsrb
+        bsr     peak
+        lda     <tmp            3rd harmonic, +19 semitones
+        adda    #19
+        ldb     <cnt
+        lsrb
+        lsrb
+        bsr     peak
+        lda     <tmp            5th harmonic, +28 semitones
+        adda    #28
+        ldb     <cnt
+        lsrb
+        lsrb
+        lsrb
+        bsr     peak
+np9     rts
+
+* peak: spec[A] = max(spec[A], min(B, HMAX)); A >= NCOL ignored
+peak    cmpa    #NCOL
+        bhs     pk9
+        cmpb    #HMAX
+        bls     pk1
+        ldb     #HMAX
+pk1     ldx     #spec
+        leax    a,x
+        cmpb    ,x
+        bls     pk9
+        stb     ,x
+pk9     rts
+
+*************************************************************
+* mkjobs: edge span joins this column's top with the left neighbour's;
+* erase span clears from below the edge down to last tick's lowest edge
+* pixel (moved up SP lines by the scroll)
+*************************************************************
+mkjobs  ldy     #jobtab
+        ldx     #0
+mj1     lda     tops,x
+        tfr     x,d
+        tstb
+        beq     mj2
+        lda     tops-1,x        left neighbour
+        bra     mj3
+mj2     lda     tops,x
+mj3     ldb     tops,x
+        sta     <tmp
+        cmpb    <tmp
+        bhs     mj4
+        exg     a,b             A = min, B = max
+mj4     sta     ,y
+        stb     1,y
+        incb                    erase from max+1
+        lda     pmax,x
+        suba    #SP             ...to last lowest edge, scrolled
+        stb     2,y
+        sta     3,y
+        cmpa    2,y
+        bhs     mj5
+        lda     #$FF            empty
+        sta     2,y
+        clr     3,y
+mj5     ldb     1,y
+        stb     pmax,x
+        ldb     spec,x          colour by height
+        lslb
+        ldu     #colw
+        ldd     b,u
+        std     4,y
+        leay    6,y
+        leax    1,x
+        cmpx    #NCOL
+        bne     mj1
+        rts
+
+*************************************************************
+* mkbar: bar length from the idle count, then the 128-byte bar line
+*************************************************************
+mkbar   clr     <barlen
+        ldd     <lidle
+mb1     subd    <barstep
+        bcs     mb2
+        inc     <barlen
+        pshs    d
+        lda     <barlen
+        cmpa    #NCOL
+        puls    d
+        blo     mb1
+mb2     ldx     #barbuf
+        clrb
+mb3     cmpb    <barlen
+        bhs     mb4
+        ldu     #$FFFF          idle: white
+        bra     mb6
+mb4     tfr     b,a
+        anda    #15
+        cmpa    #15
+        bne     mb5
+        ldu     #$EEEE          25/50/75 % marks: grey
+        bra     mb6
+mb5     ldu     #0
+mb6     stu     ,x++
+        incb
+        cmpb    #NCOL
+        bne     mb3
+        rts
+
+*************************************************************
+        include tables.inc
+jobtab  rmb     6*NCOL
+barbuf  rmb     2*NCOL
+
+        end     start

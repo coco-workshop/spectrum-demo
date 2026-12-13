@@ -80,5 +80,16 @@ bytes_("kicks", kicks)
 bytes_("bass", bass)
 bytes_("arp", arp)
 bytes_("mel", mel)
+# unrolled vertical span: X = bottom line, enter at spane[n-1] to write n lines
+SPANMAX = 96                               # the 3-page window holds 96 lines
+out.append(f"SPANMAX equ     {SPANMAX}")
+out.append("spane")
+for i in range(0, SPANMAX, 8):
+    out.append("        fdb     " + ",".join(f"spanl-{4 * k}" for k in range(i, i + 8)))
+out.append("spanu")
+for k in range(SPANMAX - 1, 0, -1):
+    out.append(f"        stu     -{k * 256},x")
+out.append("spanl   stu     ,x")
+out.append("        rts")
 open("tables.inc", "w").write("\n".join(out) + "\n")
 print(f"rate {RATE:.1f} Hz, A4 inc {inc(440)}")

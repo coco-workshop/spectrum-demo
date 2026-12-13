@@ -455,22 +455,21 @@ span    cmpb    <ylo
 sp1     cmpb    <yhi
         bls     sp2
         ldb     <yhi
-sp2     stb     <cnt
+sp2     stb     <cnt            y2
         cmpa    <cnt
         bhi     sp9             empty
         pshs    a
-        subb    ,s
-        incb
-        stb     <cnt            line count
-        puls    a
+        subb    ,s+             B = lines - 1
+        lslb
+        ldx     #spane
+        abx
+        ldd     ,x
+        pshs    d               entry into the unrolled stores
+        lda     <cnt
         adda    <kk
         ldb     <cb
-        tfr     d,x
-        ldb     <cnt
-sp3     stu     ,x
-        leax    256,x
-        decb
-        bne     sp3
+        tfr     d,x             X = bottom line
+        rts                     -> spanu ... spanl, whose rts returns to our caller
 sp9     rts
 
 *************************************************************
